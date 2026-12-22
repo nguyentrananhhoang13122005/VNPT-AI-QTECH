@@ -42,14 +42,15 @@ Bộ examples gồm sáu tình huống về doanh số, Excel, chuyển đổi d
 | V Swift | `vnptai-hackathon-2026/v-swift` | Phần lớn tác vụ | 64K | Bật/tắt qua `chat_template_kwargs.enable_thinking` |
 | V Pro | `vnptai-hackathon-2026/v-pro` | Tác vụ phức tạp, chuỗi thao tác dài | 64K | `reasoning_effort`: `low` / `medium` / `xhigh` (bỏ trống = tắt; không hỗ trợ `minimal`, `high`, `max`) |
 
-### Cấu hình triển khai
+### Cấu hình triển khai 0.3.0
 
-- V Flash xử lý bài tệp có đề ngắn dưới 1.000 ký tự khi không lỗi. V Swift là lựa chọn thường dùng ở các bước còn lại. V Pro được ưu tiên khi có ít nhất hai lần lỗi liên tiếp hoặc bước đầu của đề web hay GUI HTTP dài từ 1.400 ký tự. Mốc ký tự là giả thuyết cần đo, không dự báo chắc độ khó.
-- Lượt thường dùng tối đa 4.096 token trả lời, temperature 0,25 và top_p 0,8. Lượt suy luận dùng 8.192 token, temperature 1 và top_p 0,95. Với V Pro, reasoning_effort được đặt ở mức medium khi cần. Yêu cầu không stream và tắt gọi nhiều công cụ song song.
-- Mỗi lần gọi giới hạn khoảng 60 hoặc 85 giây, rút ngắn theo thời gian còn lại. SDK không tự retry. Vòng điều phối thử tối đa ba lần với lỗi tạm thời. Lỗi cấu hình, sai model hoặc hết quota cần dừng. Lỗi hạ tầng phải nổi lên để CLI áp dụng quy tắc retry của BTC.
-- Khi ngữ cảnh quá dài, rút gọn và thử Flash nếu có trong cấu hình. Thông thường giữ tối đa 9 nhóm hội thoại và khoảng 44.000 ký tự. Chế độ gọn giữ tối đa 3 nhóm và khoảng 16.000 ký tự. Vẫn giữ nhóm gần nhất dù dài. Các mốc ký tự không bằng số token.
+- Ưu tiên V Pro. Khi thiếu V Pro, bước thường ưu tiên V Swift. V Flash dự phòng cho lỗi ngữ cảnh ở bài web hoặc tệp chỉ có văn bản. Ưu tiên độ chính xác ngay cả khi điều này làm thời gian chạy dài hơn.
+- Bước thường dùng tối đa 6.000 token trả lời, temperature 0,15 và top_p 0,8. Bước suy luận dùng 8.192 token, temperature 1 và top_p 0,95. V Pro dùng mức medium khi có hai lỗi liên tiếp, mở đầu bài tệp từ 1.200 ký tự hoặc cần đổi chiến thuật sau thao tác lặp. Tắt suy luận khi còn dưới 90 giây hoặc tối đa bốn bước.
+- Mỗi yêu cầu có khoảng 60 hoặc 85 giây tùy thời gian còn lại. SDK tắt tự thử lại. Tối đa năm lần gọi khi gặp 429 tạm thời, ba với lỗi tạm thời khác. Tôn trọng Retry-After. Hết quota hoặc cấu hình sai sẽ dừng. Sau khi hết số lần thử, chuyển lỗi hạ tầng cho CLI của BTC.
+- Giữ tối đa 12 nhóm hội thoại và khoảng 30.000 ký tự. Chế độ gọn giữ tối đa 6 nhóm và khoảng 16.000 ký tự. Rút gọn phần giữa các phản hồi cũ dài. Giữ trọn nhóm mới nhất, đề và dữ liệu tham chiếu. Mốc ký tự chỉ dùng để điều phối lịch sử.
 - Giữ cặp tool call và kết quả cùng nhóm, chỉ giữ một ảnh gần nhất trong ngữ cảnh gửi đi. Dùng `note` tối đa 2.200 ký tự cho mã đã xử lý, điều kiện quyết định, dữ liệu đang thiếu và thao tác cần kiểm tra. Sổ ghi chú không có quyền thay đổi mục tiêu của đề.
-- Agent bắt đầu thu gọn khi còn dưới 85 giây hoặc đã dùng từ 190.000 token. Kiểm tra ngưỡng 275.000 token trước mỗi bước. Lượt cuối có thể vượt ngưỡng vì usage chỉ được biết sau khi model trả về. Giới hạn vòng lặp là 32 bước thường hoặc 55 bước GUI. Dừng khi có 5 bước lỗi liên tiếp.
+- Agent thu gọn khi còn dưới 100 giây, đã dùng từ 300.000 token hoặc gặp một số lỗi gateway. Kiểm tra ngưỡng 550.000 token trước mỗi bước. Bước cuối có thể vượt ngưỡng vì chỉ biết usage khi model trả về. Giới hạn 48 bước cho tệp, 56 cho web và 65 cho GUI. Dừng khi có 5 bước lỗi liên tiếp.
+- Khi còn ít bước, thời gian hoặc token, agent kiểm tra sớm các tệp bắt buộc một lần để dành thời gian sửa lỗi. Khi gọi **finish** vẫn phải kiểm tra lại. Danh sách lần gửi chỉ giúp theo dõi hoạt động. Để xác minh cần đối chiếu giá trị thật sau ghi với yêu cầu.
 - Đề quy định tối đa 600 giây. Mốc nội bộ 550 giây tạo khoảng trống cho đóng kết nối, ghi log và hạ tầng. Đây là cách đội tự quản lý thời gian, không thay cấu hình Harbor.
 
 ## 5. Thao tác trong container

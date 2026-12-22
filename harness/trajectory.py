@@ -20,7 +20,15 @@ def atomic(path, obj, key):
     raw = re.sub(r"data:image/[\w.+-]+;base64,[A-Za-z0-9+/=]+", "[image]", raw)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(raw, encoding="utf-8")
-    tmp.replace(path)
+    # Windows can briefly lock a destination while a reader is opening it.
+    for attempt in range(7):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 6:
+                raise
+            time.sleep(0.02 * 2**attempt)
 
 
 class Trace:

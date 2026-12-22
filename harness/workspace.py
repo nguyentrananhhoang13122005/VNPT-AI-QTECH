@@ -62,6 +62,8 @@ def web_command(request, instruction):
         raise ValueError("Đề chỉ cho phép tra cứu.")
     if request.save and not allowed_path(request.save, [SCRATCH]):
         raise ValueError("Chỉ lưu bản tải xuống trong /tmp/qtech")
+    if request.offset and (request.method != "GET" or request.save):
+        raise ValueError("offset chỉ dùng cho GET đọc nội dung")
     if request.method == "GET" and (
         request.form is not None or request.payload is not None
     ):
@@ -75,7 +77,7 @@ def web_command(request, instruction):
 
 # Absolute origins have already been checked above. A redirect never carries a cookie.
 WEB = r"""
-import json,sys,urllib.request as net,urllib.error,urllib.parse as parse
+import json,sys,re,urllib.request as net,urllib.error,urllib.parse as parse
 from pathlib import Path
 class StopRedirect(net.HTTPRedirectHandler):
     def redirect_request(self,*a,**kw): return None
@@ -116,7 +118,18 @@ with response:
         path.write_bytes(data)
         print(str(path),len(data))
     else:
-        print(data[:20000].decode('utf-8','replace').replace(cookie,'[redacted]'))
+        page=data.decode('utf-8','replace').replace(cookie,'[redacted]')
+        if 'html' in response.headers.get('Content-Type','').lower():
+            page=re.sub(r'(?is)<(style|script)\b[^>]*>.*?</\1\s*>|<!--.*?-->','',page)
+            page=re.sub(r'(?i)\s+(?:class|style)="[^"]*"','',page)
+            page=re.sub(r'(?i)</?(?:html|body|span|b|i|strong|small|em|thead|tbody|table)\s*>','',page)
+            page=re.sub(r'(?i)</?(?:td|th)\s*>',' | ',page)
+            page=re.sub(r'(?i)</?(?:tr|div|li|ul|p|br|h[1-6])\s*/?>','\n',page)
+            page=re.sub(r'[ \t]+',' ',page)
+            page=re.sub(r'\n\s*\n','\n',page)
+        pos=args.get('offset',0)
+        print(page[pos:pos+6000])
+        if len(page)>pos+6000: print('Còn nội dung. GET với offset',pos+6000)
     if response.code>=400: sys.exit(1)
 """
 
@@ -154,6 +167,17 @@ FORBIDDEN = frozenset(
     ]
 )
 
+HINTS = {
+    "type": "Dùng kind(x) trả tên kiểu hoặc isinstance(x, dict).",
+    "open": "Đọc bằng text(path), read(path), load_json(path). Ghi bằng save(path,data).",
+    "dir": "Xem keys() của dict hoặc in một mẫu nhỏ.",
+    "getattr": "Chỉ dùng các thuộc tính dữ liệu đã biết trực tiếp.",
+    "os": "Liệt kê bằng files(folder), tạo thư mục bằng mkdir(path). save tự tạo thư mục cha.",
+    "openpyxl": "Gọi install_excel rồi book(path), new_book(), save_book(path,wb).",
+    "pandas": "Dùng csv.DictReader(io.StringIO(text(path))) hoặc book(path,values=True).",
+    "Path": "Truyền đường dẫn dạng chuỗi cho files, text, read hoặc save.",
+}
+
 
 def work_command(source, roots):
     try:
@@ -163,6 +187,13 @@ def work_command(source, roots):
             f"Kiểm tra cú pháp Python dòng {getattr(exc, 'lineno', '?')}"
         ) from None
     xlsx = False
+    defined = {
+        n.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+    }
+    defined.update(n.arg for n in ast.walk(tree) if isinstance(n, ast.arg))
+    defined.update(n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef))
     for node in ast.walk(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             raise TypeError(
@@ -173,8 +204,14 @@ def work_command(source, roots):
         if isinstance(node, BLOCKED):
             raise TypeError("Dùng hàm có sẵn, không import hoặc mở tiến trình")
         if isinstance(node, ast.Name):
+            if node.id in HINTS and (node.id in FORBIDDEN or node.id not in defined):
+                raise ValueError(
+                    f"Dòng {node.lineno} không có {node.id}. {HINTS[node.id]}"
+                )
             if (node.id.startswith("_") and node.id != "_") or node.id in FORBIDDEN:
-                raise ValueError("Chỉ dùng hàm xử lý dữ liệu được cung cấp")
+                raise ValueError(
+                    f"Dòng {node.lineno} tên {node.id} bị cấm. Dùng hàm đã cấp."
+                )
             if node.id in ("book", "new_book", "save_book"):
                 xlsx = True
         if isinstance(node, ast.Attribute) and (
@@ -192,7 +229,7 @@ def work_command(source, roots):
             }
         ):
             raise ValueError(
-                "Thuộc tính ngoài phạm vi. Dùng save, save_book hoặc f-string"
+                f"Dòng {node.lineno} không dùng .{node.attr}. Dùng save, save_book hoặc f-string."
             )
     cfg = json.dumps({"roots": roots, "xlsx": xlsx})
     command = shlex.join(["python3", "-I", "-c", WORK, cfg, source])
@@ -203,7 +240,7 @@ def work_command(source, roots):
 
 WORK = r"""
 import sys, json, datetime, math, decimal, csv, io, re, statistics, collections, itertools, base64
-import hashlib, html, unicodedata, tarfile, subprocess, builtins, types, xml.etree.ElementTree as ET
+import gzip, hashlib, html, unicodedata, tarfile, zipfile, subprocess, builtins, types, xml.etree.ElementTree as ET
 from pathlib import Path
 cfg=json.loads(sys.argv[1])
 roots=[Path(x) for x in cfg['roots']]
@@ -223,11 +260,28 @@ def read(s):
     if p.stat().st_size>64_000_000: raise ValueError('tệp quá lớn')
     return p.read_bytes()
 def text(s,encoding='utf-8-sig'):
-    return read(s).decode(encoding)
+    data=read(s)
+    if s.endswith('.gz') and data.startswith(b'\x1f\x8b'):
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
+            data=f.read(64_000_001)
+        if len(data)>64_000_000: raise ValueError('tệp giải nén quá lớn')
+    return data.decode(encoding)
+def docx(s):
+    with zipfile.ZipFile(io.BytesIO(read(s))) as z:
+        item=z.getinfo('word/document.xml')
+        if item.file_size>12_000_000: raise ValueError('văn bản quá lớn')
+        tree=ET.fromstring(z.read(item))
+    return '\n'.join(''.join(t.text or '' for t in p.findall('.//{*}t')) for p in tree.findall('.//{*}p'))
 def save(s,data):
     p=path(s,True)
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_bytes(data.encode('utf-8') if isinstance(data,str) else data)
+def load_json(s):
+    return json.loads(text(s))
+def save_json(s,data):
+    save(s,json.dumps(data,ensure_ascii=False,allow_nan=False))
+def kind(x):
+    return type(x).__name__
 def mkdir(s):
     path(s,True).mkdir(parents=True,exist_ok=True)
 def pdf(s):
@@ -245,18 +299,19 @@ def archive(s):
     return out
 def expose(module,names):
     return types.SimpleNamespace(**{k:getattr(module,k) for k in names.split()})
-safe='abs all any bool bytes bytearray chr dict divmod enumerate filter float frozenset int isinstance len list map max min next ord print range reversed round set slice sorted str sum tuple zip Exception ValueError KeyError IndexError TypeError AssertionError'
+safe='abs all any bool bytes bytearray chr dict divmod enumerate filter float frozenset int isinstance iter len list map max min next ord pow print range repr reversed round set slice sorted str sum tuple zip Exception ValueError KeyError IndexError TypeError AssertionError StopIteration UnicodeDecodeError FileNotFoundError'
 ns={'__builtins__':{k:getattr(builtins,k) for k in safe.split()},
-    'files':files,'text':text,'read':read,'save':save,'mkdir':mkdir,'pdf':pdf,'archive':archive,
+    'kind':kind,'load_json':load_json,'save_json':save_json,
+    'files':files,'text':text,'read':read,'save':save,'mkdir':mkdir,'pdf':pdf,'archive':archive,'docx':docx,
     'json':expose(json,'loads dumps'),'csv':expose(csv,'reader writer DictReader DictWriter'),
-    'io':expose(io,'StringIO BytesIO'),'re':expose(re,'search match fullmatch findall finditer split compile sub escape IGNORECASE DOTALL MULTILINE'),
+    'io':expose(io,'StringIO BytesIO'),'re':expose(re,'search match fullmatch findall finditer split compile sub subn escape IGNORECASE DOTALL MULTILINE I S M'),
     'math':expose(math,'ceil floor sqrt fsum prod isclose gcd lcm log exp pi inf'),
-    'datetime':expose(datetime,'datetime date time timedelta timezone'),
+    'datetime':expose(datetime,'datetime date time timedelta timezone UTC'),
     'decimal':expose(decimal,'Decimal ROUND_HALF_UP ROUND_HALF_EVEN ROUND_DOWN ROUND_UP'),
     'Decimal':decimal.Decimal,'collections':expose(collections,'Counter defaultdict deque'),
     'statistics':expose(statistics,'mean median stdev'),'itertools':expose(itertools,'chain groupby combinations permutations product'),
     'html':expose(html,'unescape escape'),'ET':expose(ET,'fromstring tostring'),
-    'hashlib':expose(hashlib,'sha256 md5'),'unicodedata':expose(unicodedata,'normalize'),
+    'hashlib':expose(hashlib,'sha256 md5'),'unicodedata':expose(unicodedata,'normalize combining category'),
     'base64':expose(base64,'b64decode b64encode')}
 if cfg['xlsx']:
     try: import openpyxl
@@ -272,8 +327,15 @@ try:
     exec(compile(sys.argv[2],'<work>','exec'),ns,ns)
 except Exception as e:
     tb=e.__traceback__
-    while tb and tb.tb_frame.f_code.co_filename!='<work>': tb=tb.tb_next
-    print(type(e).__name__,tb.tb_lineno if tb else '',str(e)[:400],file=sys.stderr)
+    line=0
+    while tb:
+        if tb.tb_frame.f_code.co_filename=='<work>': line=tb.tb_lineno
+        tb=tb.tb_next
+    hints={NameError:'Mỗi bước work chạy mới, đọc lại dữ liệu đã lưu.',
+           KeyError:'In keys() và một mẫu thực tế trước khi truy cập.',
+           FileNotFoundError:'Dùng files(folder) kiểm tra đường dẫn.',
+           json.JSONDecodeError:'Kiểm tra đầu tệp với text(path)[:200].'}
+    print(type(e).__name__,line,str(e)[:400],hints.get(type(e),''),file=sys.stderr)
     sys.exit(1)
 """
 

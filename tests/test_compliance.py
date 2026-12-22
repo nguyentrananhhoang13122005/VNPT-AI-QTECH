@@ -237,7 +237,7 @@ def test_rate_limit_delay():
 @pytest.mark.parametrize(
     "reason,wait,expected_sleeps",
     [
-        ("Rate limit exceeded", 21, [21, 21]),
+        ("Rate limit exceeded", 21, [21, 21, 21, 21]),
         ("Rate limit exceeded", 200, []),
         ("insufficient quota", 1, []),
     ],
@@ -268,6 +268,10 @@ def test_gateway_retry_respects_deadline_and_quota(reason, wait, expected_sleeps
     assert [c.args[0] for c in sleep.await_args_list] == expected_sleeps
     assert create.await_count == len(expected_sleeps) + 1
     assert trace.stats["retries"] == len(expected_sleeps)
+    assert trace.stats.get("retry_reasons", {}).get("http_429", 0) == len(
+        expected_sleeps
+    )
+    assert trace.stats.get("retry_wait_seconds", 0) == sum(expected_sleeps)
 
 
 def test_unfinished_not_success(tmp_path, monkeypatch):

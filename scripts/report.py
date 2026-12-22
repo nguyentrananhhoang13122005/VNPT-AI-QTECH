@@ -47,6 +47,7 @@ def inspect_trial(folder):
         pass
     return {
         "task": name,
+        "version": (trace.get("agent") or {}).get("version"),
         "reward": value,
         "trace_ok": trace_ok,
         "state": (res.get("exception_info") or {}).get("exception_type")
@@ -55,13 +56,19 @@ def inspect_trial(folder):
         "missing_usage": metrics.get("missing_usage"),
         "seconds": metrics.get("seconds"),
         "mode": metrics.get("mode"),
+        "stop_reason": metrics.get("state"),
+        "retries": metrics.get("retries"),
+        "retry_reasons": metrics.get("retry_reasons", {}),
+        "retry_wait_seconds": metrics.get("retry_wait_seconds", 0),
+        "repeats": metrics.get("repeats"),
+        "tool_errors": metrics.get("tool_errors"),
     }
 
 
 def aggregate(rows):
     groups = defaultdict(list)
     for r in rows:
-        groups[r["task"]].append(r)
+        groups[(r["task"], r.get("version"))].append(r)
     graded = [r for r in rows if isinstance(r["reward"], (int, float))]
     triples = [
         rs
@@ -70,7 +77,7 @@ def aggregate(rows):
     ]
     summary = {
         "trials": len(rows),
-        "tasks": len(groups),
+        "tasks": len({r["task"] for r in rows}),
         "graded": len(graded),
         "full_reward": sum(r["reward"] == 1 for r in graded),
         "finished": sum(r["state"] == "finished" for r in rows),
@@ -80,7 +87,18 @@ def aggregate(rows):
         ),
         "triples": len(triples),
         "passed_3_of_3": sum(all(r["reward"] == 1 for r in rs) for rs in triples),
+        "retries": sum(r.get("retries") or 0 for r in rows),
+        "retry_wait_seconds": round(
+            sum(r.get("retry_wait_seconds", 0) for r in rows), 2
+        ),
+        "step_limits": sum(r.get("stop_reason") == "step_limit" for r in rows),
+        "token_limits": sum(r.get("stop_reason") == "token_limit" for r in rows),
     }
+    # Diagnostics only. Public trials have no reward and no derivable accuracy.
+    if graded and len(graded) == len(rows):
+        summary["mean_reward"] = round(statistics.mean(r["reward"] for r in graded), 6)
+    if triples and len(triples) == len(groups):
+        summary["stable_full_reward_rate"] = summary["passed_3_of_3"] / len(triples)
     for key in ("seconds", "tokens"):
         values = sorted(r[key] for r in rows if r[key] is not None)
         if values:
@@ -99,6 +117,9 @@ def aggregate(rows):
     ):
         summary["tokens_per_full_reward"] = round(
             sum(r["tokens"] for r in rows) / summary["full_reward"]
+        )
+        summary["mean_tokens_on_full_reward"] = round(
+            statistics.mean(r["tokens"] for r in rows if r["reward"] == 1)
         )
     return summary
 

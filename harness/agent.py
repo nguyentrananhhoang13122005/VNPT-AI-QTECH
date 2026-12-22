@@ -1,6 +1,7 @@
 """Harbor entry point. Each trial owns its client, tool state and logs."""
 
 import asyncio
+import json
 import os
 import time
 from email.utils import parsedate_to_datetime
@@ -10,7 +11,7 @@ from harbor.agents.terminus_2.terminus_2 import Terminus2
 from openai import APIConnectionError, APIStatusError
 
 from . import VERSION
-from .context import History, model_messages, route
+from .context import TOKEN_LIMIT, History, model_messages, route
 from .gateway import client_for, redact
 from .tools import Tools
 from .trajectory import Trace
@@ -30,25 +31,27 @@ def rate_limit_delay(headers, attempt):
             delay = parsedate_to_datetime(value).timestamp() - time.time()
         except (TypeError, ValueError, OSError, OverflowError):
             delay = 0
-    return max(1, delay) if delay > 0 else 15 * 3**attempt
+    return max(1, delay) if delay > 0 else min(45, 15 * 3**attempt)
 
 
 def pick(models, step, errors, mode, chars):
     available = {m.split("/")[-1]: m for m in models}
-    if errors >= 2 or (step == 0 and mode in ("web", "files") and chars >= 1200):
+    if errors >= 2 or (step == 0 and mode == "files" and chars >= 1200):
         return available.get("v-pro", models[0]), True
-    if mode in ("x11", "http_gui", "files") or errors or step > 1:
-        return available.get("v-pro", models[0]), False
-    return available.get("v-swift", models[0]), False
+    return available.get("v-pro", available.get("v-swift", models[0])), False
 
 
 async def completion(client, models, history, tools, trace, deadline, step, failures):
     model, think = pick(models, step, failures, history.mode, len(history.instruction))
-    for attempt in range(3):
+    if history.replan and model.endswith("/v-pro"):
+        think = True
+    for attempt in range(5):
         delay = 2**attempt
         remaining = deadline - time.monotonic()
         if remaining < 12:
             return None
+        if remaining < 90 or history.limit - step <= 4:
+            think = False
         limit = min(85 if think else 60, remaining - 6)
         opts = {}
         if think and model.endswith("/v-pro"):
@@ -57,11 +60,13 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
             async with asyncio.timeout(limit + 1):
                 res = await client.chat.completions.create(
                     model=model,
-                    messages=model_messages(history.messages(remaining, trace.stats["tokens"])),
+                    messages=model_messages(
+                        history.messages(remaining, trace.stats["tokens"])
+                    ),
                     tools=tools.schemas,
                     tool_choice="required",
                     parallel_tool_calls=False,
-                    temperature=1 if think else 0.25,
+                    temperature=1 if think else 0.15,
                     top_p=0.95 if think else 0.8,
                     max_tokens=8192 if think else 6000,
                     stream=False,
@@ -71,15 +76,22 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
             trace.record(res, model)
             return res.choices[0]
         except APIStatusError as e:
+            reason = f"http_{e.status_code}"
             message = str(e).lower()
-            if attempt == 2:
+            if attempt >= (4 if e.status_code == 429 else 2):
                 raise
             if e.status_code == 400 and any(
                 s in message for s in ("context", "ngữ cảnh", "too long")
             ):
                 history.compact = True
                 think = False
-                model = next((m for m in models if m.endswith("/v-flash")), models[0])
+                # Keep the vision model for image turns.
+                if history.mode in ("web", "files") and not any(
+                    isinstance(m.get("content"), list)
+                    for g in history.groups
+                    for m in g
+                ):
+                    model = next((m for m in models if m.endswith("/v-flash")), model)
             else:
                 transient = e.status_code in (429, 500, 502, 503, 504)
                 quota = e.status_code == 429 and any(
@@ -92,12 +104,20 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                     raise
                 if e.status_code == 429:
                     delay = rate_limit_delay(e.response.headers, attempt)
+                    if attempt and trace.stats["tokens"] > 65000:
+                        history.compact = True
             if deadline - time.monotonic() < 12 + delay:
                 raise
-        except (TimeoutError, APIConnectionError):
-            if attempt == 2 or deadline - time.monotonic() < 12 + delay:
+        except (TimeoutError, APIConnectionError) as e:
+            reason = type(e).__name__
+            if attempt >= 2 or deadline - time.monotonic() < 12 + delay:
                 raise
         trace.stats["retries"] += 1
+        counts = trace.stats.setdefault("retry_reasons", {})
+        counts[reason] = counts.get(reason, 0) + 1
+        trace.stats["retry_wait_seconds"] = round(
+            trace.stats.get("retry_wait_seconds", 0) + delay, 3
+        )
         await asyncio.sleep(delay)
     return None
 
@@ -105,16 +125,47 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
 async def solve(client, models, instruction, environment, trace, deadline):
     history = History(instruction, route(instruction))
     tools = Tools(environment, history)
-    gui = history.mode in ("http_gui", "x11")
-    trace.stats.update(mode=history.mode, state="active")
+    trace.stats.update(
+        mode=history.mode,
+        state="active",
+        step_limit=history.limit,
+        repeats=0,
+        checks=0,
+        tool_calls={},
+    )
+    if "/app/files/" in instruction:
+        history.reference = await references(tools, deadline, trace.key)
     failures = 0
-    for step in range(65 if gui else 48):
-        if trace.stats["tokens"] >= 550000:
+    check_due = True
+    for step in range(history.limit):
+        if trace.stats["tokens"] >= TOKEN_LIMIT:
             return "token_limit"
-        if trace.stats["tokens"] >= 350000 or deadline - time.monotonic() < 85:
+        remaining = deadline - time.monotonic()
+        if trace.stats["tokens"] >= 300000 or remaining < 100:
             history.compact = True
         if failures >= 5:
             return "stalled"
+        history.status = redact(tools.status(), trace.key)
+        if history.mode == "web" and step in (12, 24) and not tools.write_attempts:
+            history.status += (
+                "\nĐối chiếu đề và các nguồn đã đọc. Liệt kê phần thiếu trong note nếu cần. "
+                "Gom dữ liệu, tính toán bằng work rồi hoàn tất đầu ra. Chỉ ghi vào ứng dụng khi đề yêu cầu."
+            )
+        if (
+            check_due
+            and tools.paths
+            and remaining > 25
+            and (
+                history.limit - step <= 10
+                or remaining < 115
+                or trace.stats["tokens"] >= 405000
+            )
+        ):
+            # A read-only checkpoint leaves time to repair missing or malformed outputs.
+            feedback = await tools.check_outputs(min(10, remaining - 15))
+            history.status += "\n" + redact(feedback, trace.key)
+            check_due = False
+            trace.stats["checks"] += 1
         choice = await completion(
             client, models, history, tools, trace, deadline, step, failures
         )
@@ -157,6 +208,9 @@ async def solve(client, models, instruction, environment, trace, deadline):
         ]
         for call in calls:
             name = call.function.name
+            counts = trace.stats["tool_calls"]
+            label = name if name in tools.specs else "unknown"
+            counts[label] = counts.get(label, 0) + 1
             if trace.key and trace.key in call.function.arguments:
                 result, ok = "Không được đưa thông tin xác thực vào công cụ.", False
             elif len(calls) > 1:
@@ -170,6 +224,11 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 )
             if isinstance(result, str):
                 result = redact(result, trace.key)
+            if len(calls) == 1:
+                history.observe(
+                    name, group[0]["tool_calls"][0]["function"]["arguments"], result, ok
+                )
+                trace.stats["repeats"] += int(history.repeated)
             group.append({"role": "tool", "tool_call_id": call.id, "content": result})
             if not ok:
                 trace.stats["tool_errors"] += 1
@@ -178,9 +237,30 @@ async def solve(client, models, instruction, environment, trace, deadline):
             trace.observe(call.id, "ok" if ok else "rejected")
             if name == "finish" and ok:
                 return "finished"
-        failures = 0 if ok else failures + 1
+        failures = 0 if ok and len(calls) == 1 else failures + 1
         history.groups.append(group)
     return "step_limit"
+
+
+async def references(tools, deadline, key):
+    """Keep the input inventory and first policy pages available across long trials."""
+    source = r"""
+paths=files()
+print('Danh mục /app/files:',len(paths),'tệp',paths[:50])
+docs=[p for p in paths if p.lower().endswith('.pdf')]
+for p in sorted(docs,key=lambda s:('quy_' not in s and 'chinh_sach' not in s,s))[:4]:
+    try:
+        content=re.sub('[ \t]+',' ',pdf(p)).strip()
+        print(p,content[:3500], '[còn nội dung, dùng pdf để đọc hết]' if len(content)>3500 else '')
+    except Exception:
+        print(p,'Dùng view để xem bản quét')
+"""
+    left = min(24, deadline - time.monotonic())
+    if left < 8:
+        return ""
+    output, ok = await tools.run("work", json.dumps({"source": source}), left)
+    tools.work_ok = False
+    return redact(output, key) if ok else ""
 
 
 class BaselineAgent(BaseAgent):

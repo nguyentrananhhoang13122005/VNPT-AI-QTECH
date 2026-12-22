@@ -55,7 +55,7 @@ def check_kernel():
     print("Harbor hỗ trợ kiểm soát kết nối.")
 
 
-def check(kit=KIT):
+def check(kit=KIT, *, source_root=ROOT):
     check_controls(kit)
     data = integrity.load(kit)
     if not data or data.get("release") != "public-100":
@@ -68,7 +68,7 @@ def check(kit=KIT):
                 + "\n".join(issues[:5])
             )
         print(f"{group}: {n}/{n} khớp checksum")
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(source_root))
     from harness.context import route
     from harness.contracts import constraints, expected_files
     from harness.workspace import roots_for, web_origins

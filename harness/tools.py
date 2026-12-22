@@ -3,8 +3,10 @@
 import asyncio
 import base64
 import hashlib
+import json
 import re
 import shlex
+from collections import deque
 from pathlib import PurePosixPath
 from typing import Literal
 from urllib.parse import urlsplit
@@ -31,7 +33,7 @@ class Input(BaseModel):
 
 
 class Work(Input):
-    """Python trong container. Không import, open hoặc lệnh hệ thống. Có files(folder='/app/files'), read(path) trả bytes, text(path,encoding='utf-8-sig'), pdf(path) lấy chữ, archive(path) đọc tar thành dict tên:bytes, mkdir(path), save(path,str hoặc bytes) vào /app/output hoặc /tmp/qtech. Có print, json, csv, io, re, datetime, math, Decimal, decimal, itertools, collections, statistics, base64, html, ET, hashlib, unicodedata. Với Excel dùng book(path,values=False), new_book(), save_book(path,wb). Dùng f-string. Mỗi lần là tiến trình mới."""
+    """Python mới mỗi lần. Dùng print. Không import, open, type, os. Có kind(x) trả tên kiểu, files(folder='/app/files') đệ quy, read(path) bytes, text(path,encoding='utf-8-sig') cả .gz, pdf(path), docx(path), archive(path) tar thành dict tên:bytes. load_json(path), save_json(path,data), mkdir(path), save(path,str hoặc bytes) tự tạo thư mục. Có json, csv, io, re, datetime, math, Decimal, decimal, itertools, collections, statistics, base64, html, ET, hashlib, unicodedata. Excel dùng book(path,values=False), new_book(), save_book(path,wb)."""
 
     source: str = Field(min_length=1, max_length=11500)
 
@@ -45,13 +47,22 @@ class InstallExcel(Input):
 
 
 class Web(Input):
-    """HTTP tới đúng app trong đề. Tự gắn cookie. GET trước và sau mỗi lần ghi. Chỉ gửi form hoặc payload JSON theo giao diện ứng dụng. save lưu phản hồi vào /tmp/qtech để xử lý bằng work."""
+    """HTTP tới app trong đề, tự gắn cookie. GET trước khi ghi. Khi POST, truyền verify_url là URL đầy đủ của trang chi tiết đã đọc để tự GET kiểm tra sau ghi. Chỉ gửi form hoặc payload JSON theo giao diện ứng dụng. save dùng đường dẫn /tmp/qtech/ten_tep để tải bản đầy đủ. Dùng offset để đọc phần sau."""
 
     url: str = Field(max_length=2000)
     method: Literal["GET", "POST", "PATCH", "PUT", "DELETE"] = "GET"
-    form: dict[str, str | list[str]] | None = None
+    form: dict[str, str | int | list[str | int]] | None = None
     payload: dict | None = None
     save: str | None = None
+    offset: int = Field(default=0, ge=0, le=12000000)
+    verify_url: str | None = Field(default=None, max_length=2000)
+
+
+class Pages(Input):
+    """Đọc nhóm 2–6 URL GET đầy đủ đã thấy trong app. Để tính toán, đặt save_prefix='data' lưu nguyên từng trang vào /tmp/qtech/data_1, /tmp/qtech/data_2,... theo thứ tự, sau đó đọc bằng work. Đổi tiền tố cho nhóm mới."""
+
+    urls: list[str] = Field(min_length=2, max_length=6)
+    save_prefix: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
 
 
 class View(Input):
@@ -60,6 +71,24 @@ class View(Input):
     path: str
     page: int = Field(default=1, ge=1, le=999)
     crop: list[int] | None = None
+
+
+class Gallery(Input):
+    """Xem cùng lúc 2-4 ảnh trong các thư mục được cấp theo thứ tự đường dẫn. Ghi lại thông tin trước khi xem nhóm mới. Muốn phóng to hoặc chọn trang PDF dùng view."""
+
+    paths: list[str] = Field(min_length=2, max_length=4)
+
+
+class FieldEntry(Input):
+    x: int
+    y: int
+    text: str = Field(min_length=1, max_length=256)
+
+
+class Fill(Input):
+    """Điền các ô văn bản nhìn rõ trên ảnh X11. Mỗi ô gồm x,y ở giữa ô và text. Tự click, Ctrl+A, nhập, chụp kết quả cả nhóm. Chưa nhấn lưu."""
+
+    fields: list[FieldEntry] = Field(min_length=1, max_length=5)
 
 
 class Desktop(Input):
@@ -99,8 +128,13 @@ def schemas(mode):
     }
     if mode == "web":
         specs["web"] = Web
+        specs["pages"] = Pages
     if mode in ("x11", "http_gui"):
         specs["desktop"] = Desktop
+    if mode == "x11":
+        specs["fill"] = Fill
+    if mode in ("files", "web"):
+        specs["gallery"] = Gallery
     tools = []
     for name, model in specs.items():
         params = model.model_json_schema()
@@ -118,6 +152,35 @@ def schemas(mode):
 
 
 def gui_command(mode, action):
+    if isinstance(action, Fill):
+        if mode != "x11":
+            raise ValueError("Điền nhóm chỉ dùng trong X11")
+        commands = []
+        for item in action.fields:
+            if re.search(r"[\x00-\x1f]", item.text):
+                raise ValueError("Chỉ điền văn bản một dòng")
+            for op in (
+                Desktop(action="click", x=item.x, y=item.y),
+                Desktop(action="key", key="ctrl+a"),
+                Desktop(action="type", text=item.text),
+            ):
+                commands.append(x11_action(op))
+        return "export DISPLAY=:99; " + "".join(commands) + CAPTURE
+    validate_desktop(mode, action)
+    if mode == "x11":
+        return "export DISPLAY=:99; " + x11_action(action) + CAPTURE
+    if mode != "http_gui":
+        raise ValueError("không có desktop")
+    data = action.model_dump(exclude_none=True, exclude_unset=True)
+    if action.action == "scroll":
+        data["amount"] = action.amount
+    return shlex.join(["python3", "-I", "-c", HTTP_GUI, json.dumps(data)])
+
+
+CAPTURE = "sleep 0.35 && import -window root png:- | base64 -w0"
+
+
+def validate_desktop(mode, action):
     height = 800 if mode == "x11" else 720
     a = action.action
     if a in ("click", "double_click", "drag"):
@@ -142,22 +205,11 @@ def gui_command(mode, action):
         r"(?i)(?:\b(?:https?|ftp|file)://|\bjavascript:)", action.text
     ):
         raise ValueError("Không điều hướng hoặc nhập địa chỉ ngoài ứng dụng")
-    if mode == "http_gui":
-        return shlex.join(
-            [
-                "python3",
-                "-I",
-                "-c",
-                HTTP_GUI,
-                action.model_copy(update={"amount": action.amount}).model_dump_json(
-                    exclude_none=True, exclude_unset=True
-                )
-                if a == "scroll"
-                else action.model_dump_json(exclude_none=True, exclude_unset=True),
-            ]
-        )
-    if mode != "x11":
-        raise ValueError("không có desktop")
+
+
+def x11_action(action):
+    validate_desktop("x11", action)
+    a = action.action
     args = []
     if a in ("click", "double_click", "drag"):
         args = ["mousemove", str(action.x), str(action.y)]
@@ -184,12 +236,7 @@ def gui_command(mode, action):
             str(abs(action.amount)),
             "5" if action.amount > 0 else "4",
         ]
-    op = shlex.join(["xdotool", *args]) + " && " if args else ""
-    return (
-        "export DISPLAY=:99; "
-        + op
-        + "sleep 0.35 && import -window root png:- | base64 -w0"
-    )
+    return shlex.join(["xdotool", *args]) + " && " if args else ""
 
 
 HTTP_GUI = """
@@ -336,12 +383,69 @@ class Tools:
         self.roots = roots_for(history.instruction)
         self.work_ok = False
         self.web_seen = set()
+        self.pages_read = set()
         self.installed = False
         self.screen = None
         self.interacted = False
         self.confirmed = False
         self.no_change = None
         self.pending_web = None
+        self.downloads = []
+        self.write_attempts = 0
+        self.write_log = deque(maxlen=6)
+
+    def status(self):
+        """Short facts that survive history eviction. They never authorize finish."""
+        lines = []
+        if self.paths:
+            lines.append("Đầu ra cần kiểm tra: " + ", ".join(self.paths))
+        if self.installed:
+            lines.append("Excel đã sẵn sàng.")
+        if self.history.mode == "web":
+            lines.append(
+                f"GET thành công trên {len(self.pages_read)} URL. Đã thử ghi {self.write_attempts} lần."
+            )
+            if self.write_log:
+                lines.append(
+                    "Lần gửi gần đây, cần đối chiếu trước khi gửi lại: "
+                    + " | ".join(self.write_log)
+                )
+            if self.pending_web:
+                lines.append(
+                    "Còn thao tác chưa xác minh. GET lại đúng đối tượng trước khi ghi tiếp."
+                )
+            if self.downloads:
+                lines.append(
+                    "Bản tải gần nhất, có thể đã cũ: "
+                    + ", ".join(self.downloads[-8:])[:450]
+                )
+        if self.interacted and not self.confirmed:
+            lines.append("Sau khi lưu, cần chụp riêng để đọc lại trạng thái.")
+        return "\n".join(lines)
+
+    async def check_outputs(self, seconds):
+        """Run the fixed structural verifier, without changing evidence or tool state."""
+        cmd = shlex.join(verifier_args(self.paths, self.rules))
+        timeout = max(1, int(seconds) - 1)
+        try:
+            async with asyncio.timeout(seconds):
+                result = await self.env.exec(
+                    command=shlex.join(["bash", "-o", "pipefail", "-c", cmd]),
+                    cwd="/app",
+                    timeout_sec=timeout,
+                )
+        except TimeoutError:
+            return "Chưa kiểm tra được tệp trong thời gian dự kiến."
+        except RuntimeError as exc:
+            if "command timed out" not in str(exc).lower():
+                raise
+            return "Chưa kiểm tra được tệp trong thời gian dự kiến."
+        output, ok = parse_output(result)
+        if ok:
+            return (
+                "Đủ cấu trúc tệp. Vẫn phải kiểm tra số liệu và trạng thái cuối theo đề."
+            )
+        return "Đầu ra cần sửa trước khi finish: " + bounded(output, 850)
 
     async def run(self, name, raw, seconds):
         if name not in self.specs:
@@ -358,6 +462,56 @@ class Tools:
             self.history.notes = arg.text
             return "Đã cập nhật sổ công việc", True
         try:
+            if isinstance(arg, Gallery):
+                end = asyncio.get_running_loop().time() + seconds
+                images = []
+                for path in arg.paths:
+                    left = end - asyncio.get_running_loop().time()
+                    if left < 5:
+                        return "Hết thời gian đọc nhóm ảnh", False
+                    output, ok = await self.dispatch(View(path=path), left)
+                    if not ok:
+                        return output, False
+                    images.extend(output)
+                if sum(len(item["image_url"]["url"]) for item in images) > 9500000:
+                    return "Nhóm ảnh quá lớn, chia nhỏ hoặc dùng view.", False
+                return images, True
+            if isinstance(arg, Pages):
+                try:
+                    if arg.save_prefix and len(set(arg.urls)) != len(arg.urls):
+                        return "Bỏ URL trùng trước khi lưu nhóm.", False
+                    requests = [
+                        Web(
+                            url=url,
+                            save=f"/tmp/qtech/{arg.save_prefix}_{i}"
+                            if arg.save_prefix
+                            else None,
+                        )
+                        for i, url in enumerate(dict.fromkeys(arg.urls), 1)
+                    ]
+                    for req in requests:
+                        web_command(req, self.history.instruction)
+                except ValueError:
+                    return "Dùng URL đầy đủ thuộc dịch vụ trong đề.", False
+                end = asyncio.get_running_loop().time() + seconds
+                results = []
+                for req in requests:
+                    left = end - asyncio.get_running_loop().time()
+                    if left < 5:
+                        return "Không đủ thời gian đọc hết. " + "\n".join(
+                            results
+                        ), False
+                    output, ok = await self.dispatch(req, left)
+                    limit = 11000 // len(requests)
+                    excerpt = bounded(output, limit)
+                    if len(output) > limit:
+                        excerpt += (
+                            "\nĐã cắt. Dùng web riêng hoặc lưu nhóm rồi đọc bằng work."
+                        )
+                    results.append(req.url + "\n" + excerpt)
+                    if not ok:
+                        return "\n".join(results), False
+                return "\n".join(results), True
             return await self.dispatch(arg, seconds)
         except TimeoutError:
             return (
@@ -371,9 +525,14 @@ class Tools:
 
     async def dispatch(self, arg, seconds):
         gui = self.history.mode in ("http_gui", "x11")
-        desktop_action = isinstance(arg, Desktop) and arg.action not in (
-            "screenshot",
-            "wait",
+        desktop_action = (
+            isinstance(arg, Fill)
+            or isinstance(arg, Desktop)
+            and arg.action
+            not in (
+                "screenshot",
+                "wait",
+            )
         )
         if isinstance(arg, Finish):
             if gui and not (self.interacted and self.confirmed):
@@ -398,6 +557,15 @@ class Tools:
                     cmd = INSTALL_EXCEL
                 elif isinstance(arg, Web):
                     cmd = web_command(arg, self.history.instruction)
+                    if arg.verify_url and (
+                        arg.method == "GET"
+                        or arg.verify_url not in self.pages_read
+                        or urlsplit(arg.verify_url).netloc != urlsplit(arg.url).netloc
+                    ):
+                        return (
+                            "verify_url khi ghi phải là trang đã GET cùng ứng dụng.",
+                            False,
+                        )
                     if arg.method != "GET":
                         host = urlsplit(arg.url).netloc
                         if host not in self.web_seen or self.pending_web:
@@ -405,7 +573,6 @@ class Tools:
                                 "Cần web GET kiểm tra trạng thái trước khi ghi tiếp.",
                                 False,
                             )
-                        self.pending_web = host
                 elif isinstance(arg, View):
                     cmd = view_command(arg, self.roots)
                 else:
@@ -413,7 +580,7 @@ class Tools:
             except (ValueError, TypeError) as exc:
                 return "Kiểm tra tham số. " + bounded(str(exc), 200), False
         previous = self.screen
-        if isinstance(arg, Desktop):
+        if isinstance(arg, (Desktop, Fill)):
             if desktop_action and not previous:
                 return (
                     "Chụp screenshot mới để biết trạng thái trước khi thao tác.",
@@ -426,13 +593,38 @@ class Tools:
         if "\0" in cmd or len(cmd) > 24000:
             return "Chia nhỏ yêu cầu và bỏ ký tự null.", False
         timeout = min(60, int(seconds) - 2)
+        if isinstance(arg, Web) and arg.method != "GET":
+            self.pending_web = urlsplit(arg.url).netloc
+            self.write_attempts += 1
+            # Avoid persisting payloads or query strings. A sent request is not proof of a change.
+            target = urlsplit(arg.verify_url or arg.url)
+            action = (
+                f"{self.write_attempts} {arg.method} {target.netloc}{target.path[:80]}"
+            )
+            self.write_log.append(action + " chưa rõ")
+        started = asyncio.get_running_loop().time()
         async with asyncio.timeout(timeout + 1):
             result = await self.env.exec(
                 command=shlex.join(["bash", "-o", "pipefail", "-c", cmd]),
                 cwd="/app",
                 timeout_sec=timeout,
             )
-        output, ok = parse_output(result, isinstance(arg, (View, Desktop)))
+        output, ok = parse_output(result, isinstance(arg, (View, Desktop, Fill)))
+        if isinstance(arg, Web) and arg.method != "GET":
+            response = re.search(r"(?m)^HTTP \d{3}\b", output)
+            self.write_log[-1] = action + " " + (response[0] if response else "chưa rõ")
+        if isinstance(arg, Web) and arg.verify_url:
+            left = seconds - (asyncio.get_running_loop().time() - started)
+            if left < 5:
+                return "Cần GET kiểm tra sau khi ghi. " + output, False
+            page, read_ok = await self.dispatch(Web(url=arg.verify_url), left)
+            redirected = bool(re.search(r"\bHTTP 30[12378]\b", output))
+            return (
+                bounded(output, 800)
+                + "\nKiểm tra sau ghi, đối chiếu trạng thái thực tế.\n"
+                + page,
+                (ok or redirected) and read_ok,
+            )
         if not ok:
             return output, False
         if isinstance(arg, Finish):
@@ -442,11 +634,14 @@ class Tools:
         if isinstance(arg, InstallExcel):
             self.installed = True
         if isinstance(arg, Web) and arg.method == "GET":
+            self.pages_read.add(arg.url)
+            if arg.save:
+                self.downloads.append(arg.save)
             host = urlsplit(arg.url).netloc
             self.web_seen.add(host)
             if self.pending_web == host:
                 self.pending_web = None
-        if isinstance(arg, Desktop):
+        if isinstance(arg, (Desktop, Fill)):
             self.screen = hashlib.sha256(
                 output[0]["image_url"]["url"].encode()
             ).digest()
@@ -454,12 +649,17 @@ class Tools:
                 (cmd, previous) if desktop_action and self.screen == previous else None
             )
             if desktop_action:
-                self.interacted = self.interacted or arg.action in (
-                    "click",
-                    "double_click",
-                    "key",
-                    "type",
-                    "drag",
+                self.interacted = (
+                    self.interacted
+                    or isinstance(arg, Fill)
+                    or arg.action
+                    in (
+                        "click",
+                        "double_click",
+                        "key",
+                        "type",
+                        "drag",
+                    )
                 )
             else:
                 self.confirmed = self.interacted
