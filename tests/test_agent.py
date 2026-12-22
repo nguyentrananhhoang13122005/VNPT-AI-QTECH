@@ -1,0 +1,202 @@
+"""Synthetic data only. Never execute model-generated commands on the host."""
+
+import asyncio
+import json
+import subprocess
+import sys
+import time
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
+
+import pytest
+from harbor.models.agent.context import AgentContext
+from harbor.models.trajectories.trajectory import Trajectory
+
+from harness.agent import BaselineAgent, pick, solve
+from harness.context import History, route
+from harness.tools import (
+    VERIFY,
+    Desktop,
+    Tools,
+    View,
+    expected_files,
+    gui_command,
+    view_command,
+)
+from harness.trajectory import Trace
+from scripts.report import aggregate
+
+
+@pytest.mark.parametrize(
+    "text,mode",
+    [
+        ("DISPLAY=:99", "x11"),
+        ("http://gui.local:8000", "http_gui"),
+        ("http://mail.local:8080", "web"),
+        ("foo.xlsx", "files"),
+    ],
+)
+def test_route(text, mode):
+    assert route(text) == mode
+
+
+def test_harbor():
+    assert not BaselineAgent.__abstractmethods__
+    assert BaselineAgent.import_path() == "harness.agent:BaselineAgent"
+
+
+def test_outputs():
+    assert expected_files("không cần tệp trong /app/output/") == []
+    assert expected_files(
+        "/app/output/data.xlsx /app/output/abc/ /app/output/abc/"
+    ) == ["/app/output/abc/", "/app/output/data.xlsx"]
+
+
+def test_desktop():
+    click = Desktop(action="click", x=1200, y=770)
+    assert "DISPLAY=:99" in gui_command("x11", click)
+    with pytest.raises(ValueError):
+        gui_command("http_gui", click)
+    assert "gui.local" in gui_command("http_gui", Desktop(action="screenshot"))
+    with pytest.raises(ValueError):
+        gui_command("x11", Desktop(action="drag", x=-3, y=0))
+    with pytest.raises(ValueError):
+        view_command(View(path="/tmp/../etc/test"))
+    assert "pdftoppm" in view_command(View(path="/app/files/ảnh 1.pdf"))
+
+
+def test_history():
+    h = History("đề", "files")
+    for i in range(15):
+        h.groups.append(
+            [
+                {"role": "assistant", "content": None, "tool_calls": [{"id": str(i)}]},
+                {
+                    "role": "tool",
+                    "tool_call_id": str(i),
+                    "content": [{"type": "image_url"}],
+                },
+            ]
+        )
+    h.compact = True
+    messages = h.messages(55, 50)
+    assert len(messages) == 8
+    assert sum(isinstance(m["content"], list) for m in messages) == 1
+    for i in range(2, len(messages), 2):
+        assert messages[i]["tool_calls"][0]["id"] == messages[i + 1]["tool_call_id"]
+
+
+def response(i, name, raw):
+    f = NS(name=name, arguments=raw)
+    m = NS(content=None, tool_calls=[NS(id=f"c{i}", function=f)])
+    return NS(
+        id=f"r{i}",
+        choices=[NS(message=m, finish_reason="tool_calls")],
+        usage=NS(
+            prompt_tokens=10,
+            completion_tokens=5,
+            prompt_tokens_details=NS(cached_tokens=2),
+        ),
+    )
+
+
+def test_solve(tmp_path):
+    env = NS(exec=AsyncMock(return_value=NS(stdout="ok", stderr="", return_code=0)))
+    ctx = AgentContext()
+    trace = Trace(tmp_path, ctx, "test", "not-a-real-key")
+    client = NS(
+        chat=NS(
+            completions=NS(
+                create=AsyncMock(
+                    side_effect=[
+                        response(1, "finish", '{"evidence":"too early"}'),
+                        response(2, "work", '{"source":"test not-a-real-key"}'),
+                        response(3, "work", '{"source":"print(1)"}'),
+                        response(4, "finish", '{"evidence":"verified"}'),
+                    ]
+                )
+            )
+        )
+    )
+    state = asyncio.run(
+        solve(
+            client,
+            ["v-swift"],
+            "file /app/output/test.csv",
+            env,
+            trace,
+            time.monotonic() + 120,
+        )
+    )
+    assert state == "finished" and trace.stats["finish_rejections"] == 1
+    assert (
+        ctx.n_input_tokens == 40
+        and ctx.n_output_tokens == 20
+        and ctx.n_cache_tokens == 8
+    )
+    assert ctx.model_usage["v-swift"].n_input_tokens == 40
+    raw = (tmp_path / "trajectory.json").read_text(encoding="utf8")
+    assert "not-a-real-key" not in raw
+    assert len(Trajectory.model_validate_json(raw).steps) == 5
+    assert env.exec.await_count == 2
+
+
+def test_repeat_failure():
+    env = NS(exec=AsyncMock(side_effect=TimeoutError))
+    tools = Tools(env, History("http://shop.local:8080/admin", "web"))
+    env.exec.side_effect = [NS(return_code=0, stdout="OK", stderr=""), TimeoutError]
+    assert asyncio.run(tools.run("web", '{"url":"http://shop.local:8080/admin"}', 10))[
+        1
+    ]
+    for _ in range(2):
+        assert not asyncio.run(
+            tools.run(
+                "web", '{"url":"http://shop.local:8080/orders","method":"POST"}', 10
+            )
+        )[1]
+    assert env.exec.await_count == 2
+    assert not asyncio.run(tools.run("unknown", "{}", 10))[1]
+
+
+@pytest.mark.parametrize(
+    "name,data,expected",
+    [
+        ("x.json", '{"k":1,"k":2}', False),
+        ("x.json", '{"t":"đúng"}', True),
+        ("x.json", '{"t":NaN}', False),
+        ("x.csv", "a,b\n1", False),
+        ("x.csv", "a,b\n1,2", True),
+        ("x.xlsx", "bad", False),
+    ],
+)
+def test_verifier(tmp_path, name, data, expected):
+    f = tmp_path / name
+    f.write_text(data, encoding="utf8")
+    # Execute only the fixed verifier with a test-only root, never a tool request.
+    code = VERIFY.replace("'/app/output'", repr(str(tmp_path.resolve())))
+    result = subprocess.run(
+        [sys.executable, "-X", "utf8", "-c", code, json.dumps([str(f)])],
+        capture_output=True,
+        check=False,
+    )
+    assert (result.returncode == 0) == expected
+
+
+def test_budget_and_route():
+    assert pick(["x/v-flash", "x/v-pro"], 1, 2, "files", 100) == ("x/v-pro", True)
+    assert pick(["x/v-swift"], 0, 0, "web", 100) == ("x/v-swift", False)
+
+
+def test_report():
+    row = {
+        "task": "demo",
+        "reward": 1,
+        "tokens": 50,
+        "missing_usage": 0,
+        "seconds": 2,
+        "trace_ok": True,
+        "state": "finished",
+    }
+    out = aggregate([row, row, row, {**row, "task": "public", "reward": None}])
+    assert out["passed_3_of_3"] == 1 and out["graded"] == 3
+    assert "tokens_per_full_reward" not in out

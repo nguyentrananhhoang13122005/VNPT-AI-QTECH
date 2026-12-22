@@ -1,0 +1,5 @@
+harbor==0.27.0
+openai==3.74.1
+dirhash==0.5.0
+pydantic==2.14.4
+httpx==0.29.0

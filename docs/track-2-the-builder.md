@@ -1,9 +1,11 @@
 # VNPT AI Hackathon 2026 – Sovereign Intelligence, NOW!
 
-## Track 2 – The Builder: Nội dung & Quy định
+## Track 2 – The Builder · Nội dung và quy định
 
 > Nguồn: https://vnptai.io/sovereign-intelligence-now (truy cập 22/12/2026)
 > Portal thi: https://hackathon.vnptai.io
+>
+> Tài liệu này tổng hợp thể lệ, không xác nhận tình trạng của mã đang chạy. Xem [biên bản tuân thủ QTECH](kiem-tra-tuan-thu.md) và [hướng dẫn CLI của BTC](../data-and-API-instructions/vnptai-track2-kit-public-100/kit/README.md). Đối chiếu lại thông báo trên portal trước khi nộp.
 
 ---
 
@@ -76,14 +78,14 @@ Harness tiếp nhận đề bài, điều phối mô hình AI và các công c�
 ### 3.2. Thời gian và kết nối
 
 - Mỗi lượt chạy một nhiệm vụ có **tối đa 10 phút**.
-- Hết thời gian, grader đánh giá kết quả tại thời điểm dừng.
+- Hết thời gian, grader đánh giá kết quả tại thời điểm dừng. Với bài chỉ chấm form, lưu ngay trong ứng dụng theo đề.
 - Container nhiệm vụ **chỉ được kết nối** đến:
   - Các dịch vụ phục vụ nhiệm vụ
   - Kho gói phần mềm được cho phép (pip, apt)
 
 ### 3.3. Nộp bài
 
-- **Vòng 1:** nộp kết quả tối đa **5 lần/ngày**.
+- **Vòng 1:** nộp kết quả tối đa **5 lần/ngày** theo giờ Việt Nam.
 - **Vòng 2:** nộp gói harness dạng **ZIP** tối đa **3 lần** trước thời hạn chốt bài (đóng băng phiên bản), với đầy đủ:
   - Docker image
   - Mã nguồn
@@ -127,17 +129,16 @@ Harness tiếp nhận đề bài, điều phối mô hình AI và các công c�
 
 Trong giai đoạn **Public Test**, các đội phát triển, kiểm thử và tối ưu giải pháp trên bộ nhiệm vụ công khai do BTC cung cấp:
 
-- **Tiếp nhận tài nguyên:** BTC cung cấp bộ công cụ dòng lệnh (`btc`), bộ **100 nhiệm vụ công khai** (Public Test Set) và các nhiệm vụ mẫu đi kèm bộ chấm điểm.
+- **Tiếp nhận tài nguyên:** BTC cung cấp bộ công cụ dòng lệnh (`track2`), bộ **100 nhiệm vụ công khai** (Public Test Set) và các nhiệm vụ mẫu đi kèm bộ chấm điểm.
 - **Phát triển và kiểm thử:** đội xây dựng, hoàn thiện và tối ưu Harness trên môi trường của đội, **không giới hạn số lần chạy thử**.
 - **Nộp bài đánh giá:** tối đa **5 lần/ngày**. Mỗi bài nộp phải là kết quả của một đợt thực thi đầy đủ 100 nhiệm vụ thuộc Public Test Set, trong đó mỗi nhiệm vụ chỉ được thực thi **01 lượt** trong cùng đợt chạy.
 
 ### 5.2. Yêu cầu đầu ra
 
-1. **Thực thi nhiệm vụ:** dùng công cụ dòng lệnh `btc` để chạy Harness trên toàn bộ 100 nhiệm vụ công khai, mỗi nhiệm vụ 01 lượt trong cùng một đợt chạy.
-2. **Đóng gói kết quả:** dùng `btc` để đóng gói kết quả thành một tệp ZIP theo cấu trúc và định dạng của BTC.
-3. **Nộp bài:** tải tệp ZIP lên portal, gồm:
-   - Kết quả thực thi toàn bộ 100 nhiệm vụ công khai của một đợt chạy, đóng gói bằng công cụ BTC cung cấp.
-   - Báo cáo kỹ thuật (tối đa **5 trang**) theo Instruction, phục vụ kiểm tra khả năng tái lập kết quả từ Docker image và mã nguồn đã nộp.
+1. **Thực thi nhiệm vụ:** dùng công cụ dòng lệnh `track2` để chạy Harness trên toàn bộ 100 nhiệm vụ công khai, mỗi nhiệm vụ 01 lượt trong cùng một đợt chạy.
+2. **Đóng gói kết quả:** dùng `track2 submit pack` để đóng gói kết quả thành một tệp ZIP theo cấu trúc và định dạng của BTC.
+3. **Nộp bài** qua portal. ZIP public do CLI tạo từ đúng một job, tối đa 200 MB. Khi có gián đoạn, dùng `track2 batch resume` cho cùng mã. Không ghép hoặc chỉnh sửa kết quả.
+4. **Báo cáo kỹ thuật** được nhắc đến trong thông tin vòng thi với giới hạn 5 trang. Cần đối chiếu Instruction trên portal về kênh và hạn gửi riêng. Không tự chèn báo cáo vào gói ZIP kết quả của CLI.
 
 ### 5.3. Kết quả
 

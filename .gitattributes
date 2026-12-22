@@ -1,0 +1,6 @@
+* text=auto
+*.py text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+# Preserve the organizer's original bytes, including mixed/binary files.
+data-and-API-instructions/vnptai-track2-kit-public-100/kit/** -text !eol

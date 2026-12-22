@@ -1,0 +1,462 @@
+"""All operations on task data run inside the provided environment."""
+
+import asyncio
+import base64
+import hashlib
+import re
+import shlex
+from pathlib import PurePosixPath
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .contracts import VERIFY, constraints, expected_files, verifier_args
+from .workspace import INSTALL_EXCEL, allowed_path, roots_for, web_command, work_command
+
+__all__ = [
+    "VERIFY",
+    "Desktop",
+    "Tools",
+    "View",
+    "expected_files",
+    "gui_command",
+    "schemas",
+    "view_command",
+]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Work(Input):
+    """Python trong container. Không import, open hoặc lệnh hệ thống. Có files(folder='/app/files'), read(path) trả bytes, text(path,encoding='utf-8-sig'), pdf(path) lấy chữ, archive(path) đọc tar thành dict tên:bytes, mkdir(path), save(path,str hoặc bytes) vào /app/output hoặc /tmp/qtech. Có print, json, csv, io, re, datetime, math, Decimal, decimal, itertools, collections, statistics, base64, html, ET, hashlib, unicodedata. Với Excel dùng book(path,values=False), new_book(), save_book(path,wb). Dùng f-string. Mỗi lần là tiến trình mới."""
+
+    source: str = Field(min_length=1, max_length=11500)
+
+
+class InstallExcel(Input):
+    """Chỉ cài openpyxl từ PyPI khi cần xử lý Excel, gọi một lần."""
+
+
+class Web(Input):
+    """HTTP tới đúng app trong đề. Tự gắn cookie. GET trước và sau mỗi lần ghi. Chỉ gửi form hoặc payload JSON theo giao diện ứng dụng. save lưu phản hồi vào /tmp/qtech để xử lý bằng work."""
+
+    url: str = Field(max_length=2000)
+    method: Literal["GET", "POST", "PATCH", "PUT", "DELETE"] = "GET"
+    form: dict[str, str | list[str]] | None = None
+    payload: dict | None = None
+    save: str | None = None
+
+
+class View(Input):
+    """Xem ảnh hoặc một trang PDF trong thư mục dữ liệu được cấp hoặc /tmp/qtech. crop=[x,y,width,height] theo pixel ảnh gốc. PDF ở 140 dpi."""
+
+    path: str
+    page: int = Field(default=1, ge=1, le=999)
+    crop: list[int] | None = None
+
+
+class Desktop(Input):
+    """Quan sát hoặc thao tác trên desktop nhiệm vụ và nhận ảnh mới. Chụp screenshot trước khi thao tác và sau khi lưu. Dùng pixel gốc. click cần x,y. key ví dụ Tab, Return, ctrl+a. scroll dương xuống."""
+
+    action: Literal[
+        "screenshot", "click", "double_click", "type", "key", "scroll", "wait", "drag"
+    ]
+    x: int | None = None
+    y: int | None = None
+    end_x: int | None = None
+    end_y: int | None = None
+    text: str | None = Field(default=None, max_length=2000)
+    key: str | None = Field(default=None, max_length=50)
+    amount: int = Field(default=3, ge=-12, le=12)
+
+
+class Note(Input):
+    """Thay sổ công việc ngắn để giữ lại các quy tắc, ID, việc đã làm, việc cần kiểm tra qua nhiều bước."""
+
+    text: str = Field(min_length=1, max_length=2200)
+
+
+class Finish(Input):
+    """Hoàn tất sau khi kiểm lại tất cả đầu ra và trạng thái ứng dụng nếu có. Nêu bằng chứng cụ thể."""
+
+    evidence: str = Field(min_length=4, max_length=1600)
+
+
+def schemas(mode):
+    specs = {
+        "work": Work,
+        "install_excel": InstallExcel,
+        "view": View,
+        "note": Note,
+        "finish": Finish,
+    }
+    if mode == "web":
+        specs["web"] = Web
+    if mode in ("x11", "http_gui"):
+        specs["desktop"] = Desktop
+    tools = []
+    for name, model in specs.items():
+        params = model.model_json_schema()
+        desc = params.pop("description")
+        params.pop("title", None)
+        for prop in params["properties"].values():
+            prop.pop("title", None)
+        tools.append(
+            {
+                "type": "function",
+                "function": {"name": name, "description": desc, "parameters": params},
+            }
+        )
+    return specs, tools
+
+
+def gui_command(mode, action):
+    height = 800 if mode == "x11" else 720
+    a = action.action
+    if a in ("click", "double_click", "drag"):
+        coords = [(action.x, action.y)]
+        if a == "drag":
+            coords.append((action.end_x, action.end_y))
+        for x, y in coords:
+            if x is None or y is None or not (0 <= x < 1280 and 0 <= y < height):
+                raise ValueError("tọa độ ngoài ảnh")
+    if a == "type" and not action.text or a == "key" and not action.key:
+        raise ValueError("thiếu text hoặc key")
+    if a == "scroll" and not action.amount:
+        raise ValueError("scroll cần amount khác 0")
+    if a == "key" and not re.fullmatch(r"[a-zA-Z0-9_+-]+", action.key):
+        raise ValueError("tên phím không hợp lệ")
+    if a == "key" and not re.fullmatch(
+        r"(?i)(?:(?:ctrl|control|shift)\+)*(?:tab|return|enter|backspace|back_space|delete|escape|esc|space|home|end|up|down|left|right|page_?up|page_?down|prior|next|plus|minus|equal|[0-9acfvxyz])|alt\+(?:left|right)",
+        action.key,
+    ):
+        raise ValueError("Chỉ dùng phím điều hướng và nhập liệu của ứng dụng")
+    if a == "type" and re.search(
+        r"(?i)(?:\b(?:https?|ftp|file)://|\bjavascript:)", action.text
+    ):
+        raise ValueError("Không điều hướng hoặc nhập địa chỉ ngoài ứng dụng")
+    if mode == "http_gui":
+        return shlex.join(
+            [
+                "python3",
+                "-I",
+                "-c",
+                HTTP_GUI,
+                action.model_copy(update={"amount": action.amount}).model_dump_json(
+                    exclude_none=True, exclude_unset=True
+                )
+                if a == "scroll"
+                else action.model_dump_json(exclude_none=True, exclude_unset=True),
+            ]
+        )
+    if mode != "x11":
+        raise ValueError("không có desktop")
+    args = []
+    if a in ("click", "double_click", "drag"):
+        args = ["mousemove", str(action.x), str(action.y)]
+        if a == "drag":
+            args += [
+                "mousedown",
+                "1",
+                "mousemove",
+                str(action.end_x),
+                str(action.end_y),
+                "mouseup",
+                "1",
+            ]
+        else:
+            args += ["click", "--repeat", "2" if a == "double_click" else "1", "1"]
+    elif a == "type":
+        args = ["type", "--delay", "18", "--", action.text]
+    elif a == "key":
+        args = ["key", "--clearmodifiers", action.key]
+    elif a == "scroll" and action.amount:
+        args = [
+            "click",
+            "--repeat",
+            str(abs(action.amount)),
+            "5" if action.amount > 0 else "4",
+        ]
+    op = shlex.join(["xdotool", *args]) + " && " if args else ""
+    return (
+        "export DISPLAY=:99; "
+        + op
+        + "sleep 0.35 && import -window root png:- | base64 -w0"
+    )
+
+
+HTTP_GUI = """
+import base64,json,sys,time,urllib.request,urllib.error,pathlib
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw): return None
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+url='http://gui.local:8000/v1/'
+token=pathlib.Path('/app/.gui_token').read_text().strip()
+def request(path, data=None):
+    req=urllib.request.Request(url+path,data=data,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+    return opener.open(req, timeout=10).read(4_500_001)
+act=json.loads(sys.argv[1])
+try:
+    if act['action'] not in ('screenshot','wait'):
+        request('action',json.dumps(act).encode())
+    time.sleep(0.4)
+    print(base64.b64encode(request('screenshot')).decode())
+except urllib.error.HTTPError as e:
+    print('HTTP',e.code,e.read(500).decode(errors='replace').replace(token,'[redacted]'))
+    sys.exit(1)
+"""
+
+
+def view_command(view, roots=None):
+    path = PurePosixPath(view.path)
+    if not allowed_path(view.path, roots or roots_for("")) or any(
+        x in view.path for x in ("[", "]", "%", "\0", "\n")
+    ):
+        raise ValueError("đường dẫn không hợp lệ")
+    if path.name in (".session", ".gui_token") or path.suffix.lower() not in {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".tif",
+        ".tiff",
+        ".bmp",
+        ".webp",
+        ".pdf",
+        ".gif",
+    }:
+        raise ValueError("chỉ xem PDF và tệp ảnh")
+    pipe = ""
+    src = str(path)
+    if path.suffix.lower() == ".pdf":
+        page = str(view.page)
+        pipe = (
+            shlex.join(
+                [
+                    "pdftoppm",
+                    "-r",
+                    "140",
+                    "-f",
+                    page,
+                    "-l",
+                    page,
+                    "-singlefile",
+                    "-png",
+                    src,
+                ]
+            )
+            + " | "
+        )
+        src = "png:-"
+    args = ["convert", src]
+    if view.crop is not None:
+        x, y, w, h = view.crop
+        if min(x, y) < 0 or min(w, h) < 1 or max(w, h, x, y) > 20000:
+            raise ValueError("crop không hợp lệ")
+        args += ["-crop", f"{w}x{h}+{x}+{y}", "+repage"]
+    args += [
+        "-resize",
+        "1600x1600>",
+        "-background",
+        "white",
+        "-alpha",
+        "remove",
+        "-strip",
+        "png:-",
+    ]
+    quoted = shlex.quote(str(path))
+    return (
+        f'test "$(realpath -e -- {quoted})" = {quoted} && '
+        + pipe
+        + shlex.join(args)
+        + " | base64 -w0"
+    )
+
+
+def bounded(s, limit=6500):
+    if len(s) <= limit:
+        return s
+    return s[: limit * 2 // 3] + "\n[... đã rút gọn ...]\n" + s[-limit // 3 :]
+
+
+def parse_output(res, image=False):
+    # Docker Compose may merge stderr into stdout, including warnings before PNGs.
+    stdout = res.stdout or ""
+    if res.return_code:
+        if image:
+            return f"Không lấy được ảnh (mã {res.return_code}). " + bounded(
+                "\n".join(s for s in stdout.splitlines() if len(s) < 500)
+                + (res.stderr or ""),
+                500,
+            ), False
+        return f"Lỗi {res.return_code}. " + bounded(
+            stdout + "\n" + (res.stderr or "")
+        ), False
+    if image:
+        data = next(
+            (
+                line.strip()
+                for line in reversed(stdout.splitlines())
+                if line.startswith("iVBOR")
+            ),
+            "",
+        )
+        if not data or len(data) > 6_000_000:
+            return (
+                "Thiếu PNG hoặc ảnh quá lớn. Thử lại bằng screenshot hoặc crop.",
+                False,
+            )
+        try:
+            png = base64.b64decode(data, validate=True)
+        except ValueError:
+            return "Ảnh bị cắt, lấy lại ảnh.", False
+        if not (
+            png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB`\x82")
+        ):
+            return "PNG không hoàn chỉnh, lấy lại ảnh.", False
+        return [
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}}
+        ], True
+    return bounded(stdout + "\n" + (res.stderr or "")).strip() or "exit 0", True
+
+
+class Tools:
+    def __init__(self, environment, history):
+        self.env = environment
+        self.history = history
+        self.specs, self.schemas = schemas(history.mode)
+        self.paths = expected_files(history.instruction)
+        self.rules = constraints(history.instruction, self.paths)
+        self.roots = roots_for(history.instruction)
+        self.work_ok = False
+        self.web_seen = set()
+        self.installed = False
+        self.screen = None
+        self.interacted = False
+        self.confirmed = False
+        self.no_change = None
+        self.pending_web = None
+
+    async def run(self, name, raw, seconds):
+        if name not in self.specs:
+            return "Công cụ không được cấp", False
+        if seconds < 4:
+            return "Hết thời gian an toàn cho thao tác", False
+        try:
+            arg = self.specs[name].model_validate_json(raw)
+        except ValidationError as e:
+            return bounded(
+                str(e.errors(include_input=False, include_url=False)), 500
+            ), False
+        if isinstance(arg, Note):
+            self.history.notes = arg.text
+            return "Đã cập nhật sổ công việc", True
+        try:
+            return await self.dispatch(arg, seconds)
+        except TimeoutError:
+            return (
+                "Mất phản hồi. Đọc lại trạng thái trước khi thử tiếp, tránh ghi hai lần.",
+                False,
+            )
+        except RuntimeError as exc:
+            if "command timed out" not in str(exc).lower():
+                raise
+            return "Lệnh quá giờ. Cần xác minh trạng thái trước khi ghi tiếp.", False
+
+    async def dispatch(self, arg, seconds):
+        gui = self.history.mode in ("http_gui", "x11")
+        desktop_action = isinstance(arg, Desktop) and arg.action not in (
+            "screenshot",
+            "wait",
+        )
+        if isinstance(arg, Finish):
+            if gui and not (self.interacted and self.confirmed):
+                return (
+                    "Cần thao tác desktop rồi chụp screenshot riêng để xác nhận đã lưu.",
+                    False,
+                )
+            if self.history.mode == "web" and (self.pending_web or not self.web_seen):
+                return "Cần đọc lại trạng thái qua web GET.", False
+            if not gui and not self.work_ok and not self.web_seen:
+                return "Chưa thao tác trong môi trường", False
+            if not self.paths:
+                return "Đã nhận bằng chứng thao tác.", True
+            cmd = shlex.join(verifier_args(self.paths, self.rules))
+        else:
+            try:
+                if isinstance(arg, Work):
+                    cmd = work_command(arg.source, self.roots)
+                elif isinstance(arg, InstallExcel):
+                    if self.installed:
+                        return "Excel đã sẵn sàng", True
+                    cmd = INSTALL_EXCEL
+                elif isinstance(arg, Web):
+                    cmd = web_command(arg, self.history.instruction)
+                    if arg.method != "GET":
+                        host = urlsplit(arg.url).netloc
+                        if host not in self.web_seen or self.pending_web:
+                            return (
+                                "Cần web GET kiểm tra trạng thái trước khi ghi tiếp.",
+                                False,
+                            )
+                        self.pending_web = host
+                elif isinstance(arg, View):
+                    cmd = view_command(arg, self.roots)
+                else:
+                    cmd = gui_command(self.history.mode, arg)
+            except (ValueError, TypeError) as exc:
+                return "Kiểm tra tham số. " + bounded(str(exc), 200), False
+        previous = self.screen
+        if isinstance(arg, Desktop):
+            if desktop_action and not previous:
+                return (
+                    "Chụp screenshot mới để biết trạng thái trước khi thao tác.",
+                    False,
+                )
+            if desktop_action and self.no_change == (cmd, previous):
+                return "Ảnh chưa thay đổi. Chụp lại và xác minh trước khi lặp.", False
+            self.screen = None
+            self.confirmed = False
+        if "\0" in cmd or len(cmd) > 24000:
+            return "Chia nhỏ yêu cầu và bỏ ký tự null.", False
+        timeout = min(60, int(seconds) - 2)
+        async with asyncio.timeout(timeout + 1):
+            result = await self.env.exec(
+                command=shlex.join(["bash", "-o", "pipefail", "-c", cmd]),
+                cwd="/app",
+                timeout_sec=timeout,
+            )
+        output, ok = parse_output(result, isinstance(arg, (View, Desktop)))
+        if not ok:
+            return output, False
+        if isinstance(arg, Finish):
+            return "Đã kiểm tra cấu trúc đầu ra", True
+        if isinstance(arg, Work):
+            self.work_ok = True
+        if isinstance(arg, InstallExcel):
+            self.installed = True
+        if isinstance(arg, Web) and arg.method == "GET":
+            host = urlsplit(arg.url).netloc
+            self.web_seen.add(host)
+            if self.pending_web == host:
+                self.pending_web = None
+        if isinstance(arg, Desktop):
+            self.screen = hashlib.sha256(
+                output[0]["image_url"]["url"].encode()
+            ).digest()
+            self.no_change = (
+                (cmd, previous) if desktop_action and self.screen == previous else None
+            )
+            if desktop_action:
+                self.interacted = self.interacted or arg.action in (
+                    "click",
+                    "double_click",
+                    "key",
+                    "type",
+                    "drag",
+                )
+            else:
+                self.confirmed = self.interacted
+        return output, True

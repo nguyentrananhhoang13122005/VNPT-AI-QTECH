@@ -1,0 +1,6 @@
+**
+!harness/
+harness/**
+!harness/*.py
+!requirements.txt
+!Dockerfile
