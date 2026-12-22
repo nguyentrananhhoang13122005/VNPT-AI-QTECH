@@ -13,7 +13,7 @@ from harbor.models.agent.context import AgentContext
 from harbor.models.trajectories.trajectory import Trajectory
 
 from harness.agent import BaselineAgent, pick, solve
-from harness.context import History, route
+from harness.context import History, model_messages, route
 from harness.tools import (
     VERIFY,
     Desktop,
@@ -80,10 +80,17 @@ def test_history():
         )
     h.compact = True
     messages = h.messages(55, 50)
-    assert len(messages) == 8
+    assert [m["tool_call_id"] for m in messages[3::2]] == [str(i) for i in range(9, 15)]
     assert sum(isinstance(m["content"], list) for m in messages) == 1
     for i in range(2, len(messages), 2):
         assert messages[i]["tool_calls"][0]["id"] == messages[i + 1]["tool_call_id"]
+
+    sent = model_messages(messages)
+    assert sent[:-2] == messages[:-1]
+    assert sent[-2]["role"] == "tool" and sent[-2]["tool_call_id"] == "14"
+    assert isinstance(sent[-2]["content"], str)
+    assert sent[-1]["role"] == "user"
+    assert sent[-1]["content"][1:] == [{"type": "image_url"}]
 
 
 def response(i, name, raw):

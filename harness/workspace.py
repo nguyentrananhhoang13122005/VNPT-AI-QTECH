@@ -124,8 +124,6 @@ with response:
 # Allow calculations and local data transforms. Never pass free-form Bash from
 # the model to the worker. Python runs in the task and only receives narrow APIs.
 BLOCKED = (
-    ast.Import,
-    ast.ImportFrom,
     ast.ClassDef,
     ast.Global,
     ast.Nonlocal,
@@ -166,6 +164,12 @@ def work_command(source, roots):
         ) from None
     xlsx = False
     for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            raise TypeError(
+                f"Dòng {node.lineno}: bỏ mọi import, kể cả trong hàm. "
+                "Đã có sẵn re, json, csv, datetime và các hàm trong mô tả work. "
+                "Excel dùng wb=book(path) và save_book(path,wb)."
+            )
         if isinstance(node, BLOCKED):
             raise TypeError("Dùng hàm có sẵn, không import hoặc mở tiến trình")
         if isinstance(node, ast.Name):

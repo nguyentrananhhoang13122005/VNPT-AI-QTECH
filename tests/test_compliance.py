@@ -9,16 +9,18 @@ import time
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from harbor.models.agent.context import AgentContext
+from openai import RateLimitError
 
-from harness.agent import BaselineAgent, IncompleteTrial, completion
+from harness.agent import BaselineAgent, IncompleteTrial, completion, rate_limit_delay
 from harness.context import History
 from harness.contracts import VERIFY, constraints, expected_files
 from harness.gateway import ALLOWED, BASE_URL, check_gateway, client_for, redact
 from harness.tools import Desktop, Tools, View, Web, gui_command, schemas, view_command
 from harness.trajectory import Trace
-from harness.workspace import WORK, roots_for, web_command, work_command
+from harness.workspace import INSTALL_EXCEL, WORK, roots_for, web_command, work_command
 from scripts.report import inspect_trial
 
 URL = "http://shop.local:8080/admin"
@@ -84,12 +86,41 @@ def test_issued_tools(mode):
     assert ("desktop" in specs) == (mode in ("x11", "http_gui"))
 
 
+@pytest.mark.parametrize("args", [{}, {"source": ""}, {"source": "openpyxl"}])
+def test_excel_install_uses_only_fixed_command(args):
+    env = NS(exec=AsyncMock(return_value=OK))
+    tools = Tools(env, History("xlsx", "files"))
+    assert run(tools, "install_excel", **args)
+    assert run(tools, "install_excel")
+    env.exec.assert_awaited_once()
+    assert shlex.split(env.exec.await_args.kwargs["command"]) == [
+        "bash",
+        "-o",
+        "pipefail",
+        "-c",
+        INSTALL_EXCEL,
+    ]
+
+
+def test_excel_install_denies_other_packages():
+    env = NS(exec=AsyncMock(return_value=OK))
+    tools = Tools(env, History("xlsx", "files"))
+    assert not run(tools, "install_excel", source="other")
+    assert not run(tools, "install_excel", package="other")
+    env.exec.assert_not_awaited()
+
+
 @pytest.mark.parametrize(
     "source", ["import os", "open('x')", "exec('foo')", "globals()", "import requests"]
 )
 def test_work_validation(source):
     with pytest.raises((ValueError, TypeError)):
         work_command(source, roots_for(""))
+
+
+def test_nested_import_feedback():
+    with pytest.raises(TypeError, match="Dòng 2.*import.*re"):
+        work_command("def f():\n    import re", roots_for(""))
 
 
 @pytest.mark.parametrize(
@@ -193,6 +224,50 @@ def test_deadline_no_request(tmp_path):
         is None
     )
     assert trace.stats["calls"] == 0
+
+
+def test_rate_limit_delay():
+    assert rate_limit_delay({}, 0) == 15
+    assert rate_limit_delay({"retry-after": "invalid"}, 1) == 45
+    with patch("harness.agent.time.time", return_value=60):
+        headers = {"retry-after": "Thu, 01 Jan 1970 00:02:00 GMT"}
+        assert rate_limit_delay(headers, 0) == 60
+
+
+@pytest.mark.parametrize(
+    "reason,wait,expected_sleeps",
+    [
+        ("Rate limit exceeded", 21, [21, 21]),
+        ("Rate limit exceeded", 200, []),
+        ("insufficient quota", 1, []),
+    ],
+)
+def test_gateway_retry_respects_deadline_and_quota(reason, wait, expected_sleeps):
+    response = httpx.Response(
+        429, request=httpx.Request("POST", BASE_URL), headers={"Retry-After": str(wait)}
+    )
+    create = AsyncMock(side_effect=RateLimitError(reason, response=response, body=None))
+    client = NS(chat=NS(completions=NS(create=create)))
+    trace = NS(stats={"tokens": 0, "retries": 0})
+    with (
+        patch("harness.agent.asyncio.sleep", new_callable=AsyncMock) as sleep,
+        pytest.raises(RateLimitError),
+    ):
+        asyncio.run(
+            completion(
+                client,
+                MODELS,
+                History("test", "files"),
+                NS(schemas=[]),
+                trace,
+                time.monotonic() + 120,
+                0,
+                0,
+            )
+        )
+    assert [c.args[0] for c in sleep.await_args_list] == expected_sleeps
+    assert create.await_count == len(expected_sleeps) + 1
+    assert trace.stats["retries"] == len(expected_sleeps)
 
 
 def test_unfinished_not_success(tmp_path, monkeypatch):

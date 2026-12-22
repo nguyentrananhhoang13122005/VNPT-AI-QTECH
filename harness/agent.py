@@ -3,13 +3,14 @@
 import asyncio
 import os
 import time
+from email.utils import parsedate_to_datetime
 
 from harbor.agents.base import AgentCapabilities, BaseAgent
 from harbor.agents.terminus_2.terminus_2 import Terminus2
 from openai import APIConnectionError, APIStatusError
 
 from . import VERSION
-from .context import History, route
+from .context import History, model_messages, route
 from .gateway import client_for, redact
 from .tools import Tools
 from .trajectory import Trace
@@ -19,18 +20,32 @@ class IncompleteTrial(RuntimeError):
     """The loop stopped before a successful finish."""
 
 
+def rate_limit_delay(headers, attempt):
+    """Honor Retry-After and space out requests when the gateway omits it."""
+    value = headers.get("retry-after", "")
+    try:
+        delay = float(value)
+    except ValueError:
+        try:
+            delay = parsedate_to_datetime(value).timestamp() - time.time()
+        except (TypeError, ValueError, OSError, OverflowError):
+            delay = 0
+    return max(1, delay) if delay > 0 else 15 * 3**attempt
+
+
 def pick(models, step, errors, mode, chars):
     available = {m.split("/")[-1]: m for m in models}
-    if errors >= 2 or (step == 0 and mode in ("web", "http_gui") and chars >= 1400):
+    if errors >= 2 or (step == 0 and mode in ("web", "files") and chars >= 1200):
         return available.get("v-pro", models[0]), True
-    if mode == "files" and chars < 1000 and not errors:
-        return available.get("v-flash", models[0]), False
+    if mode in ("x11", "http_gui", "files") or errors or step > 1:
+        return available.get("v-pro", models[0]), False
     return available.get("v-swift", models[0]), False
 
 
 async def completion(client, models, history, tools, trace, deadline, step, failures):
     model, think = pick(models, step, failures, history.mode, len(history.instruction))
     for attempt in range(3):
+        delay = 2**attempt
         remaining = deadline - time.monotonic()
         if remaining < 12:
             return None
@@ -42,13 +57,13 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
             async with asyncio.timeout(limit + 1):
                 res = await client.chat.completions.create(
                     model=model,
-                    messages=history.messages(remaining, trace.stats["tokens"]),
+                    messages=model_messages(history.messages(remaining, trace.stats["tokens"])),
                     tools=tools.schemas,
                     tool_choice="required",
                     parallel_tool_calls=False,
                     temperature=1 if think else 0.25,
                     top_p=0.95 if think else 0.8,
-                    max_tokens=8192 if think else 4096,
+                    max_tokens=8192 if think else 6000,
                     stream=False,
                     timeout=limit,
                     **opts,
@@ -57,7 +72,7 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
             return res.choices[0]
         except APIStatusError as e:
             message = str(e).lower()
-            if attempt == 2 or deadline - time.monotonic() < 12 + 2**attempt:
+            if attempt == 2:
                 raise
             if e.status_code == 400 and any(
                 s in message for s in ("context", "ngữ cảnh", "too long")
@@ -75,11 +90,15 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                 )
                 if not transient or quota or invalid:
                     raise
+                if e.status_code == 429:
+                    delay = rate_limit_delay(e.response.headers, attempt)
+            if deadline - time.monotonic() < 12 + delay:
+                raise
         except (TimeoutError, APIConnectionError):
-            if attempt == 2 or deadline - time.monotonic() < 12 + 2**attempt:
+            if attempt == 2 or deadline - time.monotonic() < 12 + delay:
                 raise
         trace.stats["retries"] += 1
-        await asyncio.sleep(2**attempt)
+        await asyncio.sleep(delay)
     return None
 
 
@@ -89,10 +108,10 @@ async def solve(client, models, instruction, environment, trace, deadline):
     gui = history.mode in ("http_gui", "x11")
     trace.stats.update(mode=history.mode, state="active")
     failures = 0
-    for step in range(55 if gui else 32):
-        if trace.stats["tokens"] >= 275000:
+    for step in range(65 if gui else 48):
+        if trace.stats["tokens"] >= 550000:
             return "token_limit"
-        if trace.stats["tokens"] >= 190000 or deadline - time.monotonic() < 85:
+        if trace.stats["tokens"] >= 350000 or deadline - time.monotonic() < 85:
             history.compact = True
         if failures >= 5:
             return "stalled"

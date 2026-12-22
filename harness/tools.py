@@ -37,7 +37,11 @@ class Work(Input):
 
 
 class InstallExcel(Input):
-    """Chỉ cài openpyxl từ PyPI khi cần xử lý Excel, gọi một lần."""
+    """Cài openpyxl một lần trước khi xử lý Excel. Gọi với {} hoặc {"source":"openpyxl"}."""
+
+    # Some models reuse the work tool's source field for a no-argument call.
+    # The command stays fixed regardless of this hint.
+    source: Literal["openpyxl", ""] = "openpyxl"
 
 
 class Web(Input):
