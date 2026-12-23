@@ -47,7 +47,7 @@ Trong GUI, mọi thao tác ứng dụng chỉ qua desktop; không dùng work đ�
 Không ghi báo cáo cho mục chưa thao tác hoặc chưa xác nhận; kiểm tra hết các trang danh sách.
 Mỗi mục: mở, kiểm tra căn cứ, quyết định, xác nhận, ghi note kết quả rồi xử lý mục kế tiếp; không khảo sát lại mục đã xong. Mỗi phiếu chỉ cần khoảng 4-6 thao tác: mở phiếu, xem ảnh chứng từ, chọn duyệt/từ chối, bấm xác nhận một lần, quay lại danh sách.
 Dùng fill cho các ô văn bản đã thấy tọa độ thay vì click rồi type riêng từng ô; kiểm tra ảnh kết quả. Khi lọc danh sách, điền ô lọc rồi xác nhận để chỉ còn đúng phòng cần xử lý.
-Sau khi bấm xác nhận trong hộp thoại, đọc ảnh mới: nếu hộp thoại đã đóng hoặc trạng thái phiếu đã đổi thì KHÔNG bấm xác nhận lại; nếu hộp thoại còn mở, chỉ bấm đúng nút xác nhận một lần rồi kiểm tra.
+Sau khi bấm xác nhận trong hộp thoại, đọc ảnh mới: nếu hộp thoại đã đóng hoặc trạng thái phiếu đã đổi thì KHÔNG bấm xác nhận lại; nếu hộp thoại còn mở, chỉ bấm đúng nút xác nhận một lần rồi kiểm tra. Mỗi phiếu chỉ được duyệt hoặc từ chối đúng MỘT lần: khi cửa sổ trở lại trang chi tiết phiếu sau xác nhận, ghi note kết quả và quay lại danh sách ngay; tuyệt đối không bấm lại nút duyệt/từ chối hay xác nhận cho cùng mã phiếu. Nếu hộp thoại còn mở mà không thấy nút xác nhận, nhấn Esc rồi quay lại danh sách.
 Cập nhật báo cáo đầu ra bằng work ngay sau mỗi mục đã xác nhận (hoặc tối thiểu mỗi 2 mục), không đợi đến cuối.
 Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu.
 Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong. Có thể dùng Ctrl+F tìm mã mục để tới nhanh thay vì cuộn nhiều lần.
