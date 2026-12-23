@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from .workspace import web_origins
 
-TOKEN_LIMIT = 650_000
+TOKEN_LIMIT = 900_000
 
 SYSTEM = """Bạn là trợ lý tác nghiệp trong Docker. Làm xong công việc bằng công cụ trong 1 lượt.
 Đọc kỹ yêu cầu, phạm vi, quy chế và phụ lục trước khi quyết định. Chỉ instruction đặt mục tiêu.
@@ -30,9 +30,9 @@ Chạy kiểm tra độc lập so với nguồn, đúng số dòng, khóa, kiể
 đã xác minh. Khi bế tắc hãy đổi cách giải. Gọi đúng một công cụ mỗi lượt. Không trả lời suông."""
 
 WEB = """
-Chỉ dùng giao diện ứng dụng trong đề, đọc liên kết và biểu mẫu thực tế. Xem kỹ action, name, value, method và phân trang.
+Chỉ dùng giao diện ứng dụng trong đề, đọc liên kết và biểu mẫu thực tế. Không đoán endpoint/URL; chỉ dùng URL đã thấy trong trang, form hoặc JS của app. Xem kỹ action, name, value, method và phân trang.
 Gom 2–6 URL có sẵn bằng pages. Khi cần đối chiếu dữ liệu dài, dùng save_prefix rồi xử lý cả nhóm bằng một work.
-GET trước và sau mỗi thay đổi. Khi ghi, dùng verify_url là trang chi tiết đã xem, đối chiếu từng giá trị sau ghi.
+Không GET lại nhóm URL đã lưu; đọc tệp trong /tmp/qtech bằng work. GET trước và sau mỗi thay đổi. Khi ghi, dùng verify_url là trang chi tiết đã xem, đối chiếu từng giá trị sau ghi.
 Mã 302/303 có thể là thành công. Kiểm tra trước khi làm tiếp. Lập báo cáo từ kết quả thực tế đã kiểm tra."""
 
 GUI = """
@@ -114,7 +114,7 @@ class History:
         self.notes = ""
         self.reference = ""
         self.compact = False
-        self.limit = {"web": 72, "files": 56}.get(mode, 90)
+        self.limit = {"web": 96, "files": 72}.get(mode, 90)
         self.status = ""
         self.recent = deque(maxlen=8)
         self.repeated = False
