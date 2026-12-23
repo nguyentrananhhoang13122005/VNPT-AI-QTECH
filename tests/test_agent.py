@@ -181,6 +181,15 @@ def test_desktop_guard_breaks_click_loops():
         assert h.guard("desktop", scroll)
 
 
+def test_pages_guard_limits_same_url():
+    h = History("đề", "web")
+    raw = json.dumps({"urls": ["http://shop.local:8080/erp?m=ton-kho"]})
+    assert h.guard("pages", raw)
+    assert h.guard("pages", raw)
+    assert not h.guard("pages", raw)
+    assert "ton-kho" in h.block_message
+
+
 def test_work_blocks_open_on_pdf():
     h = History("đề", "web")
     raw = json.dumps(
