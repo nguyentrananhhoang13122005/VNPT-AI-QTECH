@@ -109,6 +109,8 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
             reason = f"http_{e.status_code}"
             message = str(e).lower()
             if attempt >= 4:
+                if deadline - time.monotonic() < 13:
+                    return None
                 raise
             if e.status_code == 400 and any(
                 s in message for s in ("context", "ngữ cảnh", "too long")
@@ -131,6 +133,8 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                     s in message for s in ("parameter", "invalid_request")
                 )
                 if not transient or quota or invalid:
+                    if deadline - time.monotonic() < 13:
+                        return None
                     raise
                 if e.status_code == 429:
                     alt = ""
@@ -157,7 +161,7 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                     if attempt and trace.stats["tokens"] > 65000:
                         history.compact = True
             if deadline - time.monotonic() < 12 + delay:
-                raise
+                return None
         except (TimeoutError, APIConnectionError) as e:
             reason = type(e).__name__
             if deadline - time.monotonic() < 12 + delay:

@@ -307,36 +307,41 @@ def test_rate_limit_delay():
 
 
 @pytest.mark.parametrize(
-    "reason,wait,expected_sleeps",
+    "reason,wait,expected_sleeps,expect_raise",
     [
-        ("Rate limit exceeded", 21, [21, 21, 21, 21]),
-        ("Rate limit exceeded", 200, []),
-        ("insufficient quota", 1, []),
+        ("Rate limit exceeded", 21, [21, 21, 21, 21], True),
+        ("Rate limit exceeded", 200, [], False),
+        ("insufficient quota", 1, [], True),
     ],
 )
-def test_gateway_retry_respects_deadline_and_quota(reason, wait, expected_sleeps):
+def test_gateway_retry_respects_deadline_and_quota(
+    reason, wait, expected_sleeps, expect_raise
+):
     response = httpx.Response(
         429, request=httpx.Request("POST", BASE_URL), headers={"Retry-After": str(wait)}
     )
     create = AsyncMock(side_effect=RateLimitError(reason, response=response, body=None))
     client = NS(chat=NS(completions=NS(create=create)))
     trace = NS(stats={"tokens": 0, "retries": 0})
-    with (
-        patch("harness.agent.asyncio.sleep", new_callable=AsyncMock) as sleep,
-        pytest.raises(RateLimitError),
-    ):
-        asyncio.run(
-            completion(
-                client,
-                MODELS,
-                History("test", "files"),
-                NS(schemas=[]),
-                trace,
-                time.monotonic() + 120,
-                0,
-                0,
-            )
+
+    async def call():
+        return await completion(
+            client,
+            MODELS,
+            History("test", "files"),
+            NS(schemas=[]),
+            trace,
+            time.monotonic() + 120,
+            0,
+            0,
         )
+
+    with patch("harness.agent.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        if expect_raise:
+            with pytest.raises(RateLimitError):
+                asyncio.run(call())
+        else:
+            assert asyncio.run(call()) is None
     assert [c.args[0] for c in sleep.await_args_list] == expected_sleeps
     assert create.await_count == len(expected_sleeps) + 1
     assert trace.stats["retries"] == len(expected_sleeps)
