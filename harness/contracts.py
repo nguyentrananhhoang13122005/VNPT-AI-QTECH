@@ -4,12 +4,85 @@ import json
 import re
 from pathlib import PurePosixPath
 
+_CLAUSE_END = re.compile(r"[;!?\n]+|\.(?=\s|$)")
+_NEGATION = re.compile(r"(?i)\b(?:không|chớ|đừng|tránh|cấm)\b")
+_EXCEPTION = re.compile(r"(?i)\b(?:ngoài|ngoại trừ|trừ|không kể|miễn là|ngoại lệ)\b")
+_EXAMPLE = re.compile(r"(?i)\b(?:ví dụ|chẳng hạn|thí dụ)\b")
+_ACTION = re.compile(
+    r"(?i)\b(?:ghi|lưu|xuất|chép|copy|đặt|đọc|dùng|tạo|sửa|xóa|xoá|mở|kiểm tra)\b"
+)
+_RESET = re.compile(
+    r"(?i)\b(?:nhưng|tuy nhiên|thay vào đó|thay vì|ngược lại)\b"
+    r"|\bhãy\b"
+    r"|\b(?:và|rồi)\s+(?:cũng\s+)?(?:đọc|xem|dùng|mở|kiểm tra)\b"
+    r"|\b(?:và|rồi|mà)\s+(?:cũng\s+|chỉ\s+|còn\s+)?"
+    r"(?:ghi|lưu|xuất|chép|copy|đặt|tạo ra)\b"
+    r"|,\s*(?:chỉ\s+)?(?:ghi|lưu|xuất|chép|copy|đặt)\b"
+    r"|\b(?:đừng|chớ|tránh)\s+quên\b"
+)
+
+
+def _scope_before(instruction, start):
+    before = instruction[:start]
+    ends = list(_CLAUSE_END.finditer(before))
+    scope = before[ends[-1].end() :] if ends else before
+    last = 0
+    for match in _RESET.finditer(scope):
+        last = match.end()
+    return scope[last:]
+
+
+def ignored_mention(instruction, start):
+    scope = _scope_before(instruction, start)
+    examples = list(_EXAMPLE.finditer(scope))
+    if examples and not _ACTION.search(scope[examples[-1].end() :]):
+        return True
+    negatives = list(_NEGATION.finditer(scope))
+    if not negatives:
+        return False
+    return not _EXCEPTION.search(scope[negatives[-1].end() :])
+
+
+def _input_workbook(instruction, output):
+    candidates = []
+    for match in re.finditer(
+        r"/app/(?!output(?:/|$)|tests(?:/|$))[\w./-]+?\.xlsx\b",
+        instruction,
+        re.IGNORECASE,
+    ):
+        if ignored_mention(instruction, match.start()):
+            continue
+        candidate = match.group(0)
+        if ".." in PurePosixPath(candidate).parts:
+            continue
+        if candidate not in candidates:
+            candidates.append(candidate)
+    same = [
+        candidate
+        for candidate in candidates
+        if PurePosixPath(candidate).name == PurePosixPath(output).name
+    ]
+    if same:
+        return same[0]
+    if candidates:
+        return candidates[0]
+    fallback = "/app/files/" + PurePosixPath(output).name
+    if any(
+        not ignored_mention(instruction, match.start())
+        for match in re.finditer(re.escape(fallback) + r"(?![\w.-])", instruction)
+    ):
+        return fallback
+    return None
+
 
 def expected_files(instruction):
     # A trailing full stop in prose isn't an extension. Keep the directory
     # prefix of /app/output/dir/<variable>, never the placeholder itself.
-    paths = re.findall(r"/app/output/[\w.-]+(?:/[\w.-]+)*/?", instruction)
-    names = {name.rstrip(".") for name in paths}
+    names = set()
+    for match in re.finditer(r"/app/output/[\w.-]+(?:/[\w.-]+)*/?", instruction):
+        if ignored_mention(instruction, match.start()):
+            continue
+        names.add(match[0].rstrip("."))
     return sorted(
         name
         for name in names
@@ -76,8 +149,8 @@ def constraints(instruction, paths):
                 if path in rules and "đúng một dòng dữ liệu" in line:
                     rules[path]["rows"] = 1
         elif path.endswith(".xlsx"):
-            source = "/app/files/" + PurePosixPath(path).name
-            if source in instruction and re.search(
+            source = _input_workbook(instruction, path)
+            if source and re.search(
                 r"không thêm sheet|do not add sheets", instruction, re.IGNORECASE
             ):
                 rules[path] = {"sheets_from": source}

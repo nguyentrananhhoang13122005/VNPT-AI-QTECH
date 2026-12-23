@@ -98,7 +98,7 @@ class Fill(Input):
 
 
 class Desktop(Input):
-    """Quan sát hoặc thao tác trên desktop nhiệm vụ và nhận ảnh mới. Chụp screenshot trước khi thao tác và sau khi lưu. Dùng pixel gốc. click cần x,y. key ví dụ Tab, Return, ctrl+a. scroll dương xuống."""
+    """Quan sát hoặc thao tác trên desktop nhiệm vụ và nhận ảnh mới. Chụp screenshot trước khi thao tác và sau khi lưu. Dùng pixel gốc. click cần x,y. key ví dụ Tab, Return, ctrl+a. scroll dương xuống. wait dùng amount giây dương."""
 
     action: Literal[
         "screenshot", "click", "double_click", "type", "key", "scroll", "wait", "drag"
@@ -174,11 +174,13 @@ def gui_command(mode, action):
         return "export DISPLAY=:99; " + "".join(commands) + CAPTURE
     validate_desktop(mode, action)
     if mode == "x11":
+        if action.action == "wait":
+            return f"export DISPLAY=:99; sleep {action.amount} && " + CAPTURE
         return "export DISPLAY=:99; " + x11_action(action) + CAPTURE
     if mode != "http_gui":
         raise ValueError("không có desktop")
     data = action.model_dump(exclude_none=True, exclude_unset=True)
-    if action.action == "scroll":
+    if action.action in ("scroll", "wait"):
         data["amount"] = action.amount
     return shlex.join(["python3", "-I", "-c", HTTP_GUI, json.dumps(data)])
 
@@ -200,6 +202,8 @@ def validate_desktop(mode, action):
         raise ValueError("thiếu text hoặc key")
     if a == "scroll" and not action.amount:
         raise ValueError("scroll cần amount khác 0")
+    if a == "wait" and action.amount <= 0:
+        raise ValueError("wait cần amount dương")
     if a == "key" and not re.fullmatch(r"[a-zA-Z0-9_+-]+", action.key):
         raise ValueError("tên phím không hợp lệ")
     if a == "key" and not re.fullmatch(
@@ -257,7 +261,9 @@ def request(path, data=None):
     return opener.open(req, timeout=10).read(4_500_001)
 act=json.loads(sys.argv[1])
 try:
-    if act['action'] not in ('screenshot','wait'):
+    if act['action'] == 'wait':
+        time.sleep(max(1, min(12, int(act.get('amount', 3)))))
+    elif act['action'] != 'screenshot':
         request('action',json.dumps(act).encode())
     time.sleep(0.4)
     print(base64.b64encode(request('screenshot')).decode())
@@ -402,6 +408,7 @@ class Tools:
         self.latest_image = None
         self.last_page = ""
         self.evidence = ""
+        self.last_critic_rejection = None
 
     def status(self):
         """Short facts that survive history eviction. They never authorize finish."""
@@ -416,7 +423,7 @@ class Tools:
             )
             if self.write_log:
                 lines.append(
-                    "Lần gửi gần đây, cần đối chiếu trước khi gửi lại: "
+                    "Lần gửi gần đây (đối chiếu trạng thái trước khi gửi lại): "
                     + " | ".join(self.write_log)
                 )
             if self.pending_web:
@@ -657,6 +664,12 @@ class Tools:
                 return "Cần GET kiểm tra sau khi ghi. " + output, False
             page, read_ok = await self.dispatch(Web(url=arg.verify_url), left)
             redirected = bool(re.search(r"\bHTTP 30[12378]\b", output))
+            if read_ok and (ok or redirected):
+                self.write_log[-1] = (
+                    action
+                    + " đã GET xác minh"
+                    + (f" ({response[0]})" if response else "")
+                )
             return (
                 bounded(output, 800)
                 + "\nKiểm tra sau ghi, đối chiếu trạng thái thực tế.\n"

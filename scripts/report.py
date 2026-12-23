@@ -61,7 +61,15 @@ def inspect_trial(folder):
         "retry_reasons": metrics.get("retry_reasons", {}),
         "retry_wait_seconds": metrics.get("retry_wait_seconds", 0),
         "repeats": metrics.get("repeats"),
+        "repeat_blocks": metrics.get("repeat_blocks"),
         "tool_errors": metrics.get("tool_errors"),
+        "finish_rejections": metrics.get("finish_rejections"),
+        "critic_rounds": metrics.get("critic_rounds"),
+        "critic_calls": metrics.get("critic_calls"),
+        "critic_rejects": metrics.get("critic_rejects"),
+        "critic_errors": metrics.get("critic_errors"),
+        "survey_chars": metrics.get("survey_chars"),
+        "checks": metrics.get("checks"),
     }
 
 
@@ -93,6 +101,14 @@ def aggregate(rows):
         ),
         "step_limits": sum(r.get("stop_reason") == "step_limit" for r in rows),
         "token_limits": sum(r.get("stop_reason") == "token_limit" for r in rows),
+        "finish_rejections": sum(r.get("finish_rejections") or 0 for r in rows),
+        "critic_rounds": sum(r.get("critic_rounds") or 0 for r in rows),
+        "critic_calls": sum(r.get("critic_calls") or 0 for r in rows),
+        "critic_rejects": sum(r.get("critic_rejects") or 0 for r in rows),
+        "critic_errors": sum(r.get("critic_errors") or 0 for r in rows),
+        "repeat_blocks": sum(r.get("repeat_blocks") or 0 for r in rows),
+        "survey_chars": sum(r.get("survey_chars") or 0 for r in rows),
+        "checks": sum(r.get("checks") or 0 for r in rows),
     }
     # Diagnostics only. Public trials have no reward and no derivable accuracy.
     if graded and len(graded) == len(rows):

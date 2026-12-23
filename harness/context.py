@@ -3,6 +3,9 @@
 import hashlib
 import json
 from collections import deque
+from urllib.parse import urlsplit
+
+from .workspace import web_origins
 
 TOKEN_LIMIT = 550_000
 
@@ -94,11 +97,12 @@ def model_messages(messages):
 
 def route(instruction):
     t = instruction.lower()
-    if "gui.local" in t:
+    origins = web_origins(instruction)
+    if any(urlsplit(origin).hostname == "gui.local" for origin in origins):
         return "http_gui"
     if "display=:" in t or "xdotool" in t or "xvfb" in t:
         return "x11"
-    return "web" if ".local" in t else "files"
+    return "web" if origins else "files"
 
 
 class History:

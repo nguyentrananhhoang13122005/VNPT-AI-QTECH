@@ -1,6 +1,7 @@
 """Harbor entry point. Each trial owns its client, tool state and logs."""
 
 import asyncio
+import hashlib
 import json
 import os
 import random
@@ -22,6 +23,10 @@ from .workspace import input_roots
 
 class IncompleteTrial(RuntimeError):
     """The loop stopped before a successful finish."""
+
+
+CRITIC_MIN_REMAINING = 70
+CRITIC_REPAIR_RESERVE = 55
 
 
 def rate_limit_delay(headers, attempt):
@@ -131,20 +136,41 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
     return None
 
 
+def review_state(history, tools, summary):
+    page = getattr(tools, "last_page", "") or ""
+    image = getattr(tools, "latest_image", None)
+    image_url = image[0]["image_url"]["url"] if image else ""
+    if history.mode != "web":
+        page = ""
+    if history.mode not in ("x11", "http_gui"):
+        image_url = ""
+    return hashlib.sha256(f"{summary}\x00{page}\x00{image_url}".encode()).hexdigest()
+
+
 async def review_finish(client, models, history, tools, trace, deadline):
     """Fresh-context critic for a structurally valid finish; fail-open."""
-    if trace.stats.get("critic_rounds", 0) >= 2:
-        return None
     remaining = deadline - time.monotonic()
-    if remaining <= 35:
+    if remaining < CRITIC_MIN_REMAINING:
+        return None
+    capped = trace.stats.get("critic_rounds", 0) >= 2
+    last_rejection = getattr(tools, "last_critic_rejection", None)
+    if capped and last_rejection is None:
+        return None
+    budget = int(remaining - CRITIC_REPAIR_RESERVE - 1)
+    if budget < 4:
         return None
     try:
-        summary = await tools.summarize(max(2, min(8, int(remaining - 28))))
+        summary = await tools.summarize(max(2, min(8, budget - 2)))
     except (OSError, RuntimeError, StopIteration, TypeError, ValueError):
         summary = ""
+    state = review_state(history, tools, summary)
+    if capped and last_rejection is not None and state == last_rejection.get("state"):
+        return {
+            "ok": False,
+            "problems": list(last_rejection.get("problems") or []),
+            "evidence": last_rejection.get("evidence") or "",
+        }
     remaining = deadline - time.monotonic()
-    if remaining <= 30:
-        return None
     parts = [
         redact(history.instruction, trace.key),
         "\nTrạng thái công cụ:\n" + redact(tools.status(), trace.key),
@@ -165,7 +191,9 @@ async def review_finish(client, models, history, tools, trace, deadline):
         {"role": "user", "content": content},
     ]
     model = critic_model(models, bool(image))
-    limit = min(30, remaining - 10)
+    limit = min(30, int(remaining - CRITIC_REPAIR_RESERVE - 1))
+    if limit < 2:
+        return None
     trace.stats["critic_rounds"] += 1
     try:
         async with asyncio.timeout(limit + 1):
@@ -200,6 +228,14 @@ async def review_finish(client, models, history, tools, trace, deadline):
     if verdict is None:
         trace.stats["critic_errors"] += 1
         return None
+    if verdict["ok"]:
+        tools.last_critic_rejection = None
+    else:
+        tools.last_critic_rejection = {
+            "state": state,
+            "problems": verdict["problems"],
+            "evidence": verdict["evidence"],
+        }
     return verdict
 
 

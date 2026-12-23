@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -34,6 +35,7 @@ from scripts.report import aggregate
         ("http://gui.local:8000", "http_gui"),
         ("http://mail.local:8080", "web"),
         ("foo.xlsx", "files"),
+        ("Đọc /app/files/ghi.chu.local", "files"),
     ],
 )
 def test_route(text, mode):
@@ -50,6 +52,19 @@ def test_outputs():
     assert expected_files(
         "/app/output/data.xlsx /app/output/abc/ /app/output/abc/"
     ) == ["/app/output/abc/", "/app/output/data.xlsx"]
+    assert expected_files(
+        "Không tạo /app/output/cam.csv; hãy ghi /app/output/answer.json"
+    ) == ["/app/output/answer.json"]
+    assert expected_files(
+        "Không tạo /app/output/cam.csv, ghi /app/output/answer.json"
+    ) == ["/app/output/answer.json"]
+    assert expected_files(
+        "Không tạo /app/output/cam.csv mà chỉ ghi /app/output/answer.json"
+    ) == ["/app/output/answer.json"]
+    assert expected_files("Không được tạo tệp ngoài /app/output/answer.json") == [
+        "/app/output/answer.json"
+    ]
+    assert expected_files("Ví dụ: /app/output/demo.json") == []
 
 
 def test_desktop():
@@ -63,6 +78,14 @@ def test_desktop():
     with pytest.raises(ValueError):
         view_command(View(path="/tmp/../etc/test"))
     assert "pdftoppm" in view_command(View(path="/app/files/ảnh 1.pdf"))
+    x11_wait = gui_command("x11", Desktop(action="wait", amount=2))
+    assert "sleep 2" in x11_wait and "xdotool" not in x11_wait
+    http_wait = gui_command("http_gui", Desktop(action="wait", amount=2))
+    parts = shlex.split(http_wait)
+    assert json.loads(parts[-1]) == {"action": "wait", "amount": 2}
+    assert "act['action'] == 'wait'" in parts[3]
+    with pytest.raises(ValueError):
+        gui_command("x11", Desktop(action="wait", amount=0))
 
 
 def test_history():

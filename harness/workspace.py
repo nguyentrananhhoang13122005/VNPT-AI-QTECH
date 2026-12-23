@@ -7,13 +7,19 @@ import shlex
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
+from .contracts import ignored_mention
+
 INPUT_DIRS = ("files", "chia_se", "logs", "backup", "config", "ho_so", "du_lieu_cu")
 SCRATCH = "/tmp/qtech"
 OUTPUT = "/app/output"
 
 
 def input_roots(instruction):
-    names = set(re.findall(r"/app/([\w-]+)", instruction))
+    names = {
+        match[1]
+        for match in re.finditer(r"/app/([\w-]+)", instruction)
+        if not ignored_mention(instruction, match.start())
+    }
     names.difference_update({"output", "tests"})
     return ["/app/" + name for name in sorted(names)]
 

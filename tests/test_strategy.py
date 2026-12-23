@@ -14,10 +14,11 @@ from harbor.models.agent.context import AgentContext
 
 from harness.agent import solve
 from harness.context import History
+from harness.contracts import constraints, expected_files
 from harness.tools import Tools
 from harness.trajectory import Trace
 from harness.workspace import roots_for, work_command
-from scripts.report import aggregate
+from scripts.report import aggregate, inspect_trial
 
 URL = "http://shop.local:8080/admin"
 OK = NS(return_code=0, stdout="ok", stderr="")
@@ -46,6 +47,60 @@ def test_group_downloads_and_checkpoints():
     assert not tool(tools, "finish", evidence="uncertain")[1]
     assert tool(tools, "web", url=URL)[1] and "chưa xác minh" not in tools.status()
     assert env.exec.await_count == 4
+
+
+def test_dynamic_workbook_constraint():
+    text = (
+        "File nguồn `/app/chia_se/data.xlsx`. Không thêm sheet. "
+        "Lưu kết quả vào `/app/output/ket_qua.xlsx`."
+    )
+    assert expected_files(text) == ["/app/output/ket_qua.xlsx"]
+    assert constraints(text, expected_files(text)) == {
+        "/app/output/ket_qua.xlsx": {"sheets_from": "/app/chia_se/data.xlsx"}
+    }
+
+
+def test_verified_write_refreshes_log():
+    env = NS(exec=AsyncMock(return_value=OK))
+    tools = Tools(env, History(URL, "web"))
+    assert tool(tools, "web", url=URL)[1]
+    assert tool(tools, "web", url=URL, method="POST", verify_url=URL)[1]
+    assert tools.pending_web is None
+    assert "chưa rõ" not in tools.status() and "đã GET xác minh" in tools.status()
+
+
+def test_report_surfaces_critic_and_guard_metrics(tmp_path):
+    folder = tmp_path / "demo__1"
+    agent = folder / "agent"
+    agent.mkdir(parents=True)
+    (folder / "result.json").write_text(
+        json.dumps({"task_name": "btc/demo"}), encoding="utf8"
+    )
+    (agent / "metrics.json").write_text(
+        json.dumps(
+            {
+                "state": "finished",
+                "calls": 5,
+                "critic_rounds": 2,
+                "critic_calls": 1,
+                "critic_rejects": 1,
+                "critic_errors": 0,
+                "survey_chars": 300,
+                "repeat_blocks": 2,
+                "checks": 1,
+                "finish_rejections": 3,
+            }
+        ),
+        encoding="utf8",
+    )
+    row = inspect_trial(folder)
+    assert row["critic_rounds"] == 2 and row["critic_rejects"] == 1
+    assert row["finish_rejections"] == 3 and row["repeat_blocks"] == 2
+    summary = aggregate([row, row])
+    assert summary["critic_rounds"] == 4 and summary["critic_calls"] == 2
+    assert summary["critic_rejects"] == 2 and summary["critic_errors"] == 0
+    assert summary["survey_chars"] == 600 and summary["repeat_blocks"] == 4
+    assert summary["checks"] == 2 and summary["finish_rejections"] == 6
 
 
 def test_history_budget_and_group_order():

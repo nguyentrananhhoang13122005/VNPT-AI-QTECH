@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock
 from harbor.models.agent.context import AgentContext
 from harbor.models.trajectories.trajectory import Trajectory
 
-from harness.agent import references, review_finish, solve
+from harness.agent import references, review_finish, review_state, solve
 from harness.context import History
 from harness.contracts import INSPECT
 from harness.review import CRITIC_SYSTEM, critic_model, parse_verdict
@@ -62,6 +62,12 @@ def test_dynamic_roots_and_origins():
         "/app/logs",
     ]
     assert web_origins(text) == ["http://crm.local:9000", "http://shop.local:8080"]
+    assert input_roots(
+        "Không đọc /app/secret; ví dụ /app/demo; đọc /app/chia_se/a.csv"
+    ) == ["/app/chia_se"]
+    assert input_roots("Không đọc /app/secret và đọc /app/chia_se/a.csv") == [
+        "/app/chia_se"
+    ]
 
 
 def test_norm_helper(tmp_path):
@@ -238,6 +244,109 @@ def test_review_finish_image_model_and_limits(tmp_path):
     client2.chat.completions.create.assert_not_awaited()
     assert critic_model(["x/v-pro", "x/v-swift"], False) == "x/v-swift"
     assert critic_model(["x/v-pro", "x/v-swift"], True) == "x/v-pro"
+
+
+def test_review_budget_and_cached_rejection(tmp_path):
+    history = NS(instruction="gui task", mode="http_gui")
+    client = client_with(response(1, "verdict", {"ok": True, "problems": []}))
+    tools = NS(
+        summarize=AsyncMock(return_value="sum"),
+        status=lambda: "status",
+        last_page="",
+        evidence="claim",
+        latest_image=None,
+    )
+    trace = Trace(tmp_path / "budget", AgentContext(), "gui task", None)
+    verdict = asyncio.run(
+        review_finish(
+            client,
+            ["x/v-pro"],
+            history,
+            tools,
+            trace,
+            time.monotonic() + 80,
+        )
+    )
+    assert verdict["ok"] is True and trace.stats["critic_rounds"] == 1
+    assert client.chat.completions.create.await_args.kwargs["timeout"] <= 24
+
+    skipped_tools = NS(
+        summarize=AsyncMock(return_value="sum"),
+        status=lambda: "status",
+        last_page="",
+        evidence="claim",
+        latest_image=None,
+    )
+    skipped_client = client_with()
+    skipped_trace = Trace(tmp_path / "skip", AgentContext(), "gui task", None)
+    assert (
+        asyncio.run(
+            review_finish(
+                skipped_client,
+                ["x/v-pro"],
+                history,
+                skipped_tools,
+                skipped_trace,
+                time.monotonic() + 60,
+            )
+        )
+        is None
+    )
+    skipped_tools.summarize.assert_not_awaited()
+    skipped_client.chat.completions.create.assert_not_awaited()
+
+    capped_trace = Trace(tmp_path / "capped", AgentContext(), "gui task", None)
+    capped_trace.stats["critic_rounds"] = 2
+    capped_tools = NS(
+        summarize=AsyncMock(return_value="sum"),
+        status=lambda: "status",
+        last_page="",
+        evidence="claim",
+        latest_image=None,
+    )
+    rejection = {
+        "state": review_state(history, capped_tools, "sum"),
+        "problems": ["Thiếu dữ liệu"],
+        "evidence": "old",
+    }
+    capped_tools.last_critic_rejection = rejection
+    capped_client = client_with(response(1, "verdict", {"ok": True, "problems": []}))
+    cached = asyncio.run(
+        review_finish(
+            capped_client,
+            ["x/v-pro"],
+            history,
+            capped_tools,
+            capped_trace,
+            time.monotonic() + 120,
+        )
+    )
+    assert cached["ok"] is False and cached["problems"] == ["Thiếu dữ liệu"]
+    assert capped_trace.stats["critic_rounds"] == 2
+    capped_client.chat.completions.create.assert_not_awaited()
+
+    repaired_tools = NS(
+        summarize=AsyncMock(return_value="fixed"),
+        status=lambda: "status",
+        last_page="",
+        evidence="claim",
+        latest_image=None,
+        last_critic_rejection=rejection,
+    )
+    repaired_client = client_with(response(1, "verdict", {"ok": True, "problems": []}))
+    repaired = asyncio.run(
+        review_finish(
+            repaired_client,
+            ["x/v-pro"],
+            history,
+            repaired_tools,
+            capped_trace,
+            time.monotonic() + 120,
+        )
+    )
+    assert repaired["ok"] is True and capped_trace.stats["critic_rounds"] == 3
+    repaired_client.chat.completions.create.assert_awaited_once()
+    assert repaired_tools.last_critic_rejection is None
 
 
 def test_parse_verdict_validation():
