@@ -37,7 +37,9 @@ Mã 302/303 có thể là thành công. Kiểm tra trước khi làm tiếp. L�
 
 GUI = """
 Chỉ dùng desktop trên màn hình được cấp. Lấy screenshot đầu tiên. Đọc ảnh mới sau mỗi thao tác.
-Tài liệu đang mở đọc trực tiếp bằng screenshot và scroll; không gọi URL bằng work/view/pdf, không đọc token hay tệp ẩn.
+Tài liệu đang mở đọc trực tiếp bằng screenshot và scroll; không gọi URL bằng work/view/pdf.
+Trong GUI, mọi thao tác ứng dụng chỉ qua desktop; không dùng work để đọc token, gọi HTTP, điều khiển app hay tệp ẩn.
+Không ghi báo cáo cho mục chưa thao tác hoặc chưa xác nhận; kiểm tra hết các trang danh sách.
 Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu.
 Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong.
 Nếu hộp xác nhận hoặc trang không đổi, đọc kỹ ảnh để chọn đúng nút/lý do; không lặp chuỗi mở rồi quay lại.
@@ -117,7 +119,7 @@ class History:
         self.notes = ""
         self.reference = ""
         self.compact = False
-        self.limit = {"web": 96, "files": 72}.get(mode, 110)
+        self.limit = {"web": 96, "files": 72}.get(mode, 150)
         self.status = ""
         self.recent = deque(maxlen=8)
         self.desktop_recent = deque(maxlen=10)
@@ -220,6 +222,18 @@ class History:
         # Limit by either resource. The estimate is an advisory, never a reason to skip verification.
         estimate = min(left, int(tokens / max(1, used / max(1, len(self.groups)))))
         info = f"Còn tối đa {left} bước, {int(remaining)} giây và {tokens} token."
+        if self.mode in ("http_gui", "x11"):
+            if estimate <= 5 or remaining < 60:
+                return (
+                    info
+                    + " Xử lý nốt mục còn lại bằng desktop, ghi note ngay; chỉ ghi báo cáo từ mục đã thao tác và xác nhận, không đoán mục chưa làm."
+                )
+            if estimate <= 12 or remaining < 120:
+                return (
+                    info
+                    + " Tiếp tục từng mục còn lại, ghi note sau mỗi mục; không quay lại trang đã xong. Dành bước ghi báo cáo từ kết quả đã xác nhận."
+                )
+            return info
         if estimate <= 5 or remaining < 60:
             return (
                 info
