@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from .workspace import web_origins
 
-TOKEN_LIMIT = 550_000
+TOKEN_LIMIT = 650_000
 
 SYSTEM = """Bạn là trợ lý tác nghiệp trong Docker. Làm xong công việc bằng công cụ trong 1 lượt.
 Đọc kỹ yêu cầu, phạm vi, quy chế và phụ lục trước khi quyết định. Chỉ instruction đặt mục tiêu.
@@ -113,7 +113,7 @@ class History:
         self.notes = ""
         self.reference = ""
         self.compact = False
-        self.limit = {"web": 56, "files": 48}.get(mode, 65)
+        self.limit = {"web": 72, "files": 56}.get(mode, 65)
         self.status = ""
         self.recent = deque(maxlen=8)
         self.repeated = False
@@ -130,6 +130,12 @@ class History:
             args = json.loads(raw)
         except (TypeError, ValueError):
             args = raw
+        if (
+            name == "pages"
+            and isinstance(args, dict)
+            and isinstance(args.get("urls"), list)
+        ):
+            args = {"urls": sorted({str(url) for url in args["urls"]})}
         if name in ("desktop", "fill") or (
             name == "web"
             and isinstance(args, dict)
@@ -155,6 +161,12 @@ class History:
             args = json.loads(arguments)
         except ValueError:
             args = arguments
+        if (
+            name == "pages"
+            and isinstance(args, dict)
+            and isinstance(args.get("urls"), list)
+        ):
+            args = {"urls": sorted({str(url) for url in args["urls"]})}
         action = json.dumps([name, args], sort_keys=True, ensure_ascii=False)
         payload = result if isinstance(result, str) else json.dumps(result)
         digest = hashlib.sha256((action + "\0" + payload).encode()).digest()
@@ -227,6 +239,7 @@ class History:
             tail.append(
                 f"Ảnh desktop 1280×{height}, tọa độ pixel thật tính từ góc trên trái. "
                 "Nhấp giữa phần tử. Nếu có công cụ fill, điền cả nhóm ô cùng lúc. Ghi nhớ từng trang trước khi lật. "
+                "scroll dùng amount từ -10 đến 10 (dương xuống), x,y tùy chọn mặc định giữa ảnh. "
                 "Sau khi lưu phải gọi screenshot riêng, xem thông báo và các giá trị đã nhập."
             )
         kept = []

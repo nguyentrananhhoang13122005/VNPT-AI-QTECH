@@ -276,7 +276,7 @@ async def solve(client, models, instruction, environment, trace, deadline):
             and (
                 history.limit - step <= 10
                 or remaining < 115
-                or trace.stats["tokens"] >= 405000
+                or trace.stats["tokens"] >= TOKEN_LIMIT - 160_000
             )
         ):
             # A read-only checkpoint leaves time to repair missing or malformed outputs.

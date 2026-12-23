@@ -125,7 +125,7 @@ def test_history_budget_and_group_order():
     compact = h.messages(50, 510000)
     assert len(str(compact)) < len(str(regular))
     tail = compact[-1]["content"]
-    assert all(x in tail for x in ["45 bước", "finish", "held facts"])
+    assert all(x in tail for x in [f"{h.limit - 11} bước", "finish", "held facts"])
     assert "original conditions" in compact[1]["content"]
     assert h.groups[0][1]["content"] == "0" * 4000
 

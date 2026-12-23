@@ -98,7 +98,7 @@ class Fill(Input):
 
 
 class Desktop(Input):
-    """Quan sát hoặc thao tác trên desktop nhiệm vụ và nhận ảnh mới. Chụp screenshot trước khi thao tác và sau khi lưu. Dùng pixel gốc. click cần x,y. key ví dụ Tab, Return, ctrl+a. scroll dương xuống. wait dùng amount giây dương."""
+    """Chụp ảnh hoặc thao tác trên desktop nhiệm vụ rồi nhận ảnh mới. Dùng pixel gốc. click, double_click cần x,y; drag cần x,y,end_x,end_y. key ví dụ Tab, Return, End, Next, Page_Up, ctrl+a. scroll dùng amount từ -10 đến 10 (dương xuống), x,y tùy chọn mặc định giữa ảnh. wait dùng amount 1..10 giây. Chụp screenshot trước khi thao tác và sau khi lưu."""
 
     action: Literal[
         "screenshot", "click", "double_click", "type", "key", "scroll", "wait", "drag"
@@ -109,7 +109,7 @@ class Desktop(Input):
     end_y: int | None = None
     text: str | None = Field(default=None, max_length=2000)
     key: str | None = Field(default=None, max_length=50)
-    amount: int = Field(default=3, ge=-12, le=12)
+    amount: int = Field(default=3, ge=-10, le=10)
 
 
 class Note(Input):
@@ -179,13 +179,92 @@ def gui_command(mode, action):
         return "export DISPLAY=:99; " + x11_action(action) + CAPTURE
     if mode != "http_gui":
         raise ValueError("không có desktop")
-    data = action.model_dump(exclude_none=True, exclude_unset=True)
-    if action.action in ("scroll", "wait"):
-        data["amount"] = action.amount
-    return shlex.join(["python3", "-I", "-c", HTTP_GUI, json.dumps(data)])
+    return shlex.join(
+        ["python3", "-I", "-c", HTTP_GUI, json.dumps(http_gui_action(action))]
+    )
 
 
 CAPTURE = "sleep 0.35 && import -window root png:- | base64 -w0"
+
+
+def _key_names(key):
+    parts = key.lower().split("+")
+    mods = [("ctrl" if part in ("ctrl", "control") else part) for part in parts[:-1]]
+    last = parts[-1]
+    aliases = {
+        "control": "ctrl",
+        "return": "enter",
+        "escape": "esc",
+        "back_space": "backspace",
+        "page_up": "pageup",
+        "page_down": "pagedown",
+        "prior": "pageup",
+        "next": "pagedown",
+        "minus": "-",
+        "equal": "=",
+    }
+    if last == "plus":
+        return [*mods, "shift", "="]
+    return [*mods, aliases.get(last, last)]
+
+
+def _x11_key(key):
+    parts = key.lower().split("+")
+    mods = [("ctrl" if part in ("ctrl", "control") else part) for part in parts[:-1]]
+    last = parts[-1]
+    names = {
+        "return": "Return",
+        "enter": "Return",
+        "escape": "Escape",
+        "esc": "Escape",
+        "back_space": "BackSpace",
+        "backspace": "BackSpace",
+        "delete": "Delete",
+        "tab": "Tab",
+        "space": "space",
+        "home": "Home",
+        "end": "End",
+        "up": "Up",
+        "down": "Down",
+        "left": "Left",
+        "right": "Right",
+        "page_up": "Prior",
+        "page_down": "Next",
+        "prior": "Prior",
+        "next": "Next",
+        "minus": "minus",
+        "equal": "equal",
+        "plus": "plus",
+    }
+    return "+".join([*mods, names.get(last, last)])
+
+
+def http_gui_action(action):
+    kind = action.action
+    if kind == "screenshot":
+        return {"type": kind}
+    if kind == "wait":
+        return {"type": kind, "seconds": action.amount}
+    if kind == "scroll":
+        return {
+            "type": kind,
+            "x": action.x if action.x is not None else 640,
+            "y": action.y if action.y is not None else 360,
+            "dy": action.amount,
+        }
+    if kind in ("click", "double_click"):
+        return {"type": kind, "x": action.x, "y": action.y}
+    if kind == "drag":
+        return {
+            "type": kind,
+            "x": action.x,
+            "y": action.y,
+            "to_x": action.end_x,
+            "to_y": action.end_y,
+        }
+    if kind == "type":
+        return {"type": kind, "text": action.text}
+    return {"type": kind, "keys": _key_names(action.key)}
 
 
 def validate_desktop(mode, action):
@@ -198,6 +277,11 @@ def validate_desktop(mode, action):
         for x, y in coords:
             if x is None or y is None or not (0 <= x < 1280 and 0 <= y < height):
                 raise ValueError("tọa độ ngoài ảnh")
+    if a == "scroll":
+        if action.x is not None and not (0 <= action.x < 1280):
+            raise ValueError("tọa độ cuộn ngoài ảnh")
+        if action.y is not None and not (0 <= action.y < height):
+            raise ValueError("tọa độ cuộn ngoài ảnh")
     if a == "type" and not action.text or a == "key" and not action.key:
         raise ValueError("thiếu text hoặc key")
     if a == "scroll" and not action.amount:
@@ -211,6 +295,10 @@ def validate_desktop(mode, action):
         action.key,
     ):
         raise ValueError("Chỉ dùng phím điều hướng và nhập liệu của ứng dụng")
+    if a == "key":
+        names = _key_names(action.key)
+        if names[-1] == "c" and {"ctrl", "shift"} <= set(names[:-1]):
+            raise ValueError("tổ hợp phím bị khóa")
     if a == "type" and re.search(
         r"(?i)(?:\b(?:https?|ftp|file)://|\bjavascript:)", action.text
     ):
@@ -238,7 +326,7 @@ def x11_action(action):
     elif a == "type":
         args = ["type", "--delay", "18", "--", action.text]
     elif a == "key":
-        args = ["key", "--clearmodifiers", action.key]
+        args = ["key", "--clearmodifiers", _x11_key(action.key)]
     elif a == "scroll" and action.amount:
         args = [
             "click",
@@ -261,9 +349,9 @@ def request(path, data=None):
     return opener.open(req, timeout=10).read(4_500_001)
 act=json.loads(sys.argv[1])
 try:
-    if act['action'] == 'wait':
-        time.sleep(max(1, min(12, int(act.get('amount', 3)))))
-    elif act['action'] != 'screenshot':
+    if act['type'] == 'wait':
+        time.sleep(max(1, min(10, int(act['seconds']))))
+    elif act['type'] != 'screenshot':
         request('action',json.dumps(act).encode())
     time.sleep(0.4)
     print(base64.b64encode(request('screenshot')).decode())
@@ -396,6 +484,9 @@ class Tools:
         self.work_ok = False
         self.web_seen = set()
         self.pages_read = set()
+        self.page_prefixes = set()
+        self.page_files = {}
+        self.web_version = 0
         self.installed = False
         self.screen = None
         self.interacted = False
@@ -520,38 +611,63 @@ class Tools:
                 try:
                     if arg.save_prefix and len(set(arg.urls)) != len(arg.urls):
                         return "Bỏ URL trùng trước khi lưu nhóm.", False
-                    requests = [
-                        Web(
+                    entries = []
+                    for i, url in enumerate(dict.fromkeys(arg.urls), 1):
+                        req = Web(
                             url=url,
                             save=f"/tmp/qtech/{arg.save_prefix}_{i}"
                             if arg.save_prefix
                             else None,
                         )
-                        for i, url in enumerate(dict.fromkeys(arg.urls), 1)
-                    ]
-                    for req in requests:
                         web_command(req, self.history.instruction)
+                        cached = self.page_files.get(url)
+                        if cached and cached[0] != self.web_version:
+                            cached = None
+                        entries.append((req, cached))
                 except ValueError:
                     return "Dùng URL đầy đủ thuộc dịch vụ trong đề.", False
+                pending = [req for req, cached in entries if cached is None]
+                if not pending:
+                    lines = [
+                        f"{req.url}\nĐã GET trước đó và lưu tại {cached[1]}; "
+                        "dùng work đọc tệp này, không cần GET lại."
+                        for req, cached in entries
+                    ]
+                    return "\n".join(lines), True
+                if arg.save_prefix and arg.save_prefix in self.page_prefixes:
+                    return (
+                        (
+                            f"Tiền tố {arg.save_prefix} đã dùng cho nhóm trước; "
+                            "chọn tiền tố mới để không ghi đè dữ liệu."
+                        ),
+                        False,
+                    )
+                if arg.save_prefix:
+                    self.page_prefixes.add(arg.save_prefix)
                 end = asyncio.get_running_loop().time() + seconds
                 results = []
-                for req in requests:
+                all_ok = True
+                limit = 11000 // len(pending)
+                for req, cached in entries:
+                    if cached is not None:
+                        results.append(
+                            f"{req.url}\nĐã GET trước đó, lưu tại {cached[1]}; "
+                            "dùng work đọc tệp này."
+                        )
+                        continue
                     left = end - asyncio.get_running_loop().time()
                     if left < 5:
-                        return "Không đủ thời gian đọc hết. " + "\n".join(
-                            results
-                        ), False
+                        results.append("Không đủ thời gian đọc hết nhóm.")
+                        return "\n".join(results), False
                     output, ok = await self.dispatch(req, left)
-                    limit = 11000 // len(requests)
                     excerpt = bounded(output, limit)
                     if len(output) > limit:
                         excerpt += (
                             "\nĐã cắt. Dùng web riêng hoặc lưu nhóm rồi đọc bằng work."
                         )
                     results.append(req.url + "\n" + excerpt)
-                    if not ok:
-                        return "\n".join(results), False
-                return "\n".join(results), True
+                    all_ok = all_ok and ok
+                return "\n".join(results), all_ok
             return await self.dispatch(arg, seconds)
         except TimeoutError:
             return (
@@ -636,6 +752,7 @@ class Tools:
         timeout = min(60, int(seconds) - 2)
         if isinstance(arg, Web) and arg.method != "GET":
             self.pending_web = urlsplit(arg.url).netloc
+            self.web_version += 1
             self.write_attempts += 1
             # Avoid persisting payloads or query strings. A sent request is not proof of a change.
             target = urlsplit(arg.verify_url or arg.url)
@@ -689,6 +806,7 @@ class Tools:
             self.pages_read.add(arg.url)
             if arg.save:
                 self.downloads.append(arg.save)
+                self.page_files[arg.url] = (self.web_version, arg.save)
             host = urlsplit(arg.url).netloc
             self.web_seen.add(host)
             if self.pending_web == host:

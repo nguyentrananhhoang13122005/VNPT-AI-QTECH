@@ -64,6 +64,40 @@ def test_pages_checks_all_origins_first():
         web_command(Web(url=URL, method="POST", offset=15), URL)
 
 
+def test_pages_cache_and_prefix():
+    env = NS(exec=AsyncMock(return_value=OK))
+    t = Tools(env, History(URL, "web"))
+    assert tool(t, "pages", urls=[URL, URL + "/b"], save_prefix="p1")[1]
+    assert env.exec.await_count == 2
+    output, ok = tool(t, "pages", urls=[URL + "/b", URL], save_prefix="p2")
+    assert ok and "p1_1" in output and "p1_2" in output
+    assert env.exec.await_count == 2
+    assert not tool(t, "pages", urls=[URL, URL + "/c"], save_prefix="p1")[1]
+    assert env.exec.await_count == 2
+    output, ok = tool(t, "pages", urls=[URL, URL + "/c"], save_prefix="p2")
+    assert ok and "p1_1" in output and URL + "/c" in output
+    assert env.exec.await_count == 3
+    assert "/tmp/qtech/p2_2" in env.exec.await_args.kwargs["command"]
+    assert tool(t, "web", url=URL, method="POST")[1]
+    assert tool(t, "pages", urls=[URL, URL + "/c"], save_prefix="p3")[1]
+    assert env.exec.await_count == 6
+
+
+def test_pages_reports_partial_failure_after_trying_rest():
+    env = NS(
+        exec=AsyncMock(
+            side_effect=[
+                OK,
+                NS(return_code=1, stdout="", stderr="bad page"),
+                OK,
+            ]
+        )
+    )
+    t = Tools(env, History(URL, "web"))
+    output, ok = tool(t, "pages", urls=[URL, URL + "/b", URL + "/c"])
+    assert not ok and URL + "/c" in output and env.exec.await_count == 3
+
+
 def test_fill_requires_observation_and_confirmation():
     t = Tools(
         NS(exec=AsyncMock(return_value=NS(return_code=0, stdout=PNG, stderr=""))),

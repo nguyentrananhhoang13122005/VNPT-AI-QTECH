@@ -82,14 +82,84 @@ def test_desktop():
     assert "sleep 2" in x11_wait and "xdotool" not in x11_wait
     http_wait = gui_command("http_gui", Desktop(action="wait", amount=2))
     parts = shlex.split(http_wait)
-    assert json.loads(parts[-1]) == {"action": "wait", "amount": 2}
-    assert "act['action'] == 'wait'" in parts[3]
+    assert json.loads(parts[-1]) == {"type": "wait", "seconds": 2}
+    assert "act['type'] == 'wait'" in parts[3]
     with pytest.raises(ValueError):
         gui_command("x11", Desktop(action="wait", amount=0))
 
 
+def test_http_gui_payloads():
+    def payload(action):
+        return json.loads(shlex.split(gui_command("http_gui", action))[-1])
+
+    assert payload(Desktop(action="screenshot")) == {"type": "screenshot"}
+    assert payload(Desktop(action="click", x=10, y=20)) == {
+        "type": "click",
+        "x": 10,
+        "y": 20,
+    }
+    assert payload(Desktop(action="double_click", x=11, y=21)) == {
+        "type": "double_click",
+        "x": 11,
+        "y": 21,
+    }
+    assert payload(Desktop(action="drag", x=1, y=2, end_x=3, end_y=4)) == {
+        "type": "drag",
+        "x": 1,
+        "y": 2,
+        "to_x": 3,
+        "to_y": 4,
+    }
+    assert payload(Desktop(action="type", text="abc")) == {
+        "type": "type",
+        "text": "abc",
+    }
+    assert payload(Desktop(action="scroll", amount=-4)) == {
+        "type": "scroll",
+        "x": 640,
+        "y": 360,
+        "dy": -4,
+    }
+    assert payload(Desktop(action="scroll", x=5, y=6, amount=7)) == {
+        "type": "scroll",
+        "x": 5,
+        "y": 6,
+        "dy": 7,
+    }
+    assert payload(Desktop(action="key", key="ctrl+a")) == {
+        "type": "key",
+        "keys": ["ctrl", "a"],
+    }
+    assert payload(Desktop(action="key", key="Next")) == {
+        "type": "key",
+        "keys": ["pagedown"],
+    }
+    assert payload(Desktop(action="key", key="ctrl+plus")) == {
+        "type": "key",
+        "keys": ["ctrl", "shift", "="],
+    }
+    assert payload(Desktop(action="scroll", y=7, amount=2)) == {
+        "type": "scroll",
+        "x": 640,
+        "y": 7,
+        "dy": 2,
+    }
+    with pytest.raises(ValueError):
+        gui_command("http_gui", Desktop(action="scroll", x=1280, amount=2))
+    with pytest.raises(ValueError):
+        gui_command("http_gui", Desktop(action="key", key="ctrl+shift+c"))
+    assert "Next" in gui_command("x11", Desktop(action="key", key="next"))
+
+
 def test_history():
     h = History("đề", "files")
+    h_web = History("đề", "web")
+    for prefix in ("a", "b", "c"):
+        key = json.dumps(
+            {"urls": ["u1", "u2"], "save_prefix": prefix}, ensure_ascii=False
+        )
+        assert h_web.guard("pages", key) == (prefix != "c")
+    assert h_web.repeat_blocks == 1
     for i in range(15):
         h.groups.append(
             [

@@ -202,7 +202,9 @@ def test_desktop_needs_fresh_confirmation(mode):
     assert run(t, "desktop", action="screenshot")
     assert run(t, "finish", evidence="observed saved state")
     assert env.exec.await_count == 3
-    assert "action" in gui_command("http_gui", Desktop(action="scroll"))
+    assert json.loads(
+        shlex.split(gui_command("http_gui", Desktop(action="scroll")))[-1]
+    ) == {"type": "scroll", "x": 640, "y": 360, "dy": 3}
 
 
 def test_unexpected_environment_error_propagates():
