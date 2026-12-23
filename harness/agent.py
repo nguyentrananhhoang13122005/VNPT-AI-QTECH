@@ -46,6 +46,19 @@ def rate_limit_delay(headers, attempt):
     )
 
 
+def fallback_model(models, current):
+    for name in ("/v-swift", "/v-flash"):
+        for model in models:
+            if model.endswith(name) and model != current:
+                return model
+    return ""
+
+
+def recent_image(history):
+    groups = history.groups[-(6 if history.compact else 12) :]
+    return any(isinstance(m.get("content"), list) for g in groups for m in g)
+
+
 def pick(models, step, errors, mode, chars):
     available = {m.split("/")[-1]: m for m in models}
     if errors >= 2 or (
@@ -57,6 +70,9 @@ def pick(models, step, errors, mode, chars):
 
 async def completion(client, models, history, tools, trace, deadline, step, failures):
     model, think = pick(models, step, failures, history.mode, len(history.instruction))
+    if history.fallback and not recent_image(history):
+        model = history.fallback
+        think = False
     if history.replan and model.endswith("/v-pro"):
         think = True
     for attempt in range(5):
@@ -117,9 +133,24 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                 if not transient or quota or invalid:
                     raise
                 if e.status_code == 429:
-                    delay = rate_limit_delay(e.response.headers, attempt)
-                    if attempt and trace.stats["tokens"] > 65000:
-                        history.compact = True
+                    alt = ""
+                    if (
+                        history.mode == "web"
+                        and not history.fallback
+                        and remaining < 300
+                        and not recent_image(history)
+                    ):
+                        alt = fallback_model(models, model)
+                    if alt:
+                        history.fallback = alt
+                        model = alt
+                        think = False
+                        delay = 1
+                        trace.stats["fallbacks"] = trace.stats.get("fallbacks", 0) + 1
+                    else:
+                        delay = rate_limit_delay(e.response.headers, attempt)
+                        if attempt and trace.stats["tokens"] > 65000:
+                            history.compact = True
             if deadline - time.monotonic() < 12 + delay:
                 raise
         except (TimeoutError, APIConnectionError) as e:
@@ -259,7 +290,7 @@ async def solve(client, models, instruction, environment, trace, deadline):
         if trace.stats["tokens"] >= TOKEN_LIMIT:
             return "token_limit"
         remaining = deadline - time.monotonic()
-        if trace.stats["tokens"] >= 180000 or remaining < 100:
+        if trace.stats["tokens"] >= 300000 or remaining < 100:
             history.compact = True
         if trace.stats.get("retry_wait_seconds", 0) >= 10:
             history.status += (

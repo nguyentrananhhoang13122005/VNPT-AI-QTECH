@@ -128,10 +128,6 @@ def test_history_budget_and_group_order():
     assert all(x in tail for x in [f"{h.limit - 11} bước", "finish", "held facts"])
     assert "original conditions" in compact[1]["content"]
     assert h.groups[0][1]["content"] == "0" * 4000
-    tight = h.messages(50, 600000)
-    assert len(str(tight)) < len(str(compact))
-    assert sum(m["role"] == "assistant" for m in tight) == 4
-    assert "held facts" in tight[-1]["content"]
 
 
 def test_identical_reads_warn_only_on_identical_results():

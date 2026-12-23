@@ -13,7 +13,7 @@ import pytest
 from harbor.models.agent.context import AgentContext
 from harbor.models.trajectories.trajectory import Trajectory
 
-from harness.agent import BaselineAgent, pick, solve
+from harness.agent import BaselineAgent, fallback_model, pick, solve
 from harness.context import History, model_messages, route
 from harness.tools import (
     VERIFY,
@@ -361,6 +361,11 @@ def test_budget_and_route():
     assert pick(["x/v-flash", "x/v-pro"], 0, 0, "files", 1200) == ("x/v-pro", True)
     assert pick(["x/v-flash", "x/v-pro"], 0, 0, "http_gui", 10) == ("x/v-pro", True)
     assert pick(["x/v-flash", "x/v-pro"], 0, 0, "x11", 10) == ("x/v-pro", True)
+    assert fallback_model(["p/v-pro", "p/v-flash"], "p/v-pro") == "p/v-flash"
+    assert fallback_model(["p/v-pro", "p/v-swift", "p/v-flash"], "p/v-pro") == (
+        "p/v-swift"
+    )
+    assert fallback_model(["p/v-pro"], "p/v-pro") == ""
 
 
 def test_report():
