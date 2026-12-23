@@ -159,6 +159,13 @@ class History:
         self.block_message = ""
         if name == "work" and isinstance(args, dict):
             source = str(args.get("source", ""))
+            if re.search(r"open\(\s*['\"][^'\"]+\.pdf['\"]", source):
+                self.repeat_blocks += 1
+                self.block_message = (
+                    "Không mở PDF bằng open(). Hãy gọi pdf(path) hoặc dùng "
+                    "nội dung/note đã đọc trước đó."
+                )
+                return False
             for pdf_path in set(re.findall(r"pdf\(\s*['\"]([^'\"]+)", source)):
                 self.work_pdfs[pdf_path] = self.work_pdfs.get(pdf_path, 0) + 1
                 if self.work_pdfs[pdf_path] > 4:

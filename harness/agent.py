@@ -307,7 +307,8 @@ async def solve(client, models, instruction, environment, trace, deadline):
         if history.fallback and not recent_image(history):
             history.status += (
                 "\nĐang dùng mô hình dự phòng để hoàn tất: chỉ xử lý phần còn thiếu, "
-                "kiểm tra ngắn và gọi finish; không đọc lại dữ liệu hay tính lại từ đầu."
+                "kiểm tra ngắn và gọi finish; không đọc lại dữ liệu hay tính lại từ đầu; "
+                "không mở PDF bằng open(), dùng dữ liệu/note đã lưu."
             )
         if failures >= 7:
             return "stalled"

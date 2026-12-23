@@ -181,6 +181,15 @@ def test_desktop_guard_breaks_click_loops():
         assert h.guard("desktop", scroll)
 
 
+def test_work_blocks_open_on_pdf():
+    h = History("đề", "web")
+    raw = json.dumps(
+        {"source": "open('/app/files/thong_bao_gia/thong_bao.pdf').read()"}
+    )
+    assert not h.guard("work", raw)
+    assert "pdf(path)" in h.block_message
+
+
 def test_work_file_guard_limits_repeats():
     h = History("đề", "web")
     for i in range(8):
