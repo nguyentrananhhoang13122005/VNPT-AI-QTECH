@@ -133,7 +133,6 @@ class History:
         self.web_gets = {}
         self.pages_urls = {}
         self.work_pdfs = {}
-        self.work_files = {}
         self.fallback = ""
         self.block_message = ""
         self.desktop_recent = deque(maxlen=10)
@@ -184,18 +183,6 @@ class History:
                     self.block_message = (
                         "Đã đọc PDF này nhiều lần. Dùng text/quy tắc đã ghi trong note "
                         "hoặc tệp đã lưu; không gọi pdf lại."
-                    )
-                    return False
-            for path in set(
-                re.findall(r"['\"](/tmp/qtech/[A-Za-z0-9_./-]+)['\"]", source)
-            ):
-                self.work_files[path] = self.work_files.get(path, 0) + 1
-                if self.work_files[path] > 8:
-                    self.repeat_blocks += 1
-                    self.block_message = (
-                        f"Tệp {path} đã được dùng quá nhiều lần trong work. "
-                        "Gom mọi phép tính và phần cần in vào một lần work; "
-                        "không đọc lại tệp này nhiều lần, dùng note hoặc tệp kết quả đã lưu."
                     )
                     return False
         if name == "web" and isinstance(args, dict):

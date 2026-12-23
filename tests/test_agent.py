@@ -199,18 +199,6 @@ def test_work_blocks_open_on_pdf():
     assert "pdf(path)" in h.block_message
 
 
-def test_work_file_guard_limits_repeats():
-    h = History("đề", "web")
-    for i in range(8):
-        raw = json.dumps(
-            {"source": f"# {i}\nprint(open('/tmp/qtech/app.js').read()[:100])"}
-        )
-        assert h.guard("work", raw)
-    raw = json.dumps({"source": "# 8\nprint(open('/tmp/qtech/app.js').read()[:100])"})
-    assert not h.guard("work", raw)
-    assert "app.js" in h.block_message
-
-
 def test_work_pdf_guard_limits_repeats():
     h = History("đề", "web")
     for i in range(4):
