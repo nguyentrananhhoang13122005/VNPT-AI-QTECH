@@ -420,8 +420,10 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 )
             ):
                 result, ok = (
-                    "Đã đủ bước khảo sát. Bắt buộc bắt đầu ghi thay đổi trên ứng dụng "
-                    "bằng web (POST/PUT/PATCH) ngay; dùng dữ liệu đã đọc, chỉ work phần thật thiếu.",
+                    (
+                        "Đã đủ bước khảo sát. Bắt buộc bắt đầu ghi thay đổi trên ứng dụng "
+                        "bằng web (POST/PUT/PATCH) ngay; dùng dữ liệu đã đọc, chỉ work phần thật thiếu."
+                    ),
                     False,
                 )
             elif not history.guard(name, call.function.arguments):
