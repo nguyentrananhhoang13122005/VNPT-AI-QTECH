@@ -447,7 +447,7 @@ class BaselineAgent(BaseAgent):
         if not models:
             raise ValueError("VNPTAI_MODELS trống")
         trace = Trace(self.logs_dir, context, instruction, connection.api_key)
-        deadline = time.monotonic() + 550
+        deadline = time.monotonic() + 575
         try:
             async with client_for(
                 connection.resolved_base_url, models, connection.api_key

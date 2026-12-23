@@ -39,7 +39,7 @@ class Input(BaseModel):
 
 
 class Work(Input):
-    """Python mới mỗi lần. Dùng print. Có kind(x), keys(x), norm(s), files(folder='/app/files'), read(path), text(path), load_json(path), save(path,data), save_json(path,data), mkdir(path), pdf(path), docx(path), archive(path). Có thể import hoặc dùng sẵn json, re, math, datetime, decimal, csv, io, collections, itertools, statistics, base64, glob, os (os chỉ đọc). open(path) chỉ đọc tệp trong thư mục được cấp; ghi bằng save. Không dùng type, exec, eval, subprocess hay mạng. Excel dùng book(path,values=False), new_book(), save_book(path,wb)."""
+    """Python mới mỗi lần. Dùng print. Có kind(x), keys(x), norm(s), files(folder='/app/files'), read(path), text(path), load_json(path), save(path,data), save_json(path,data), mkdir(path), pdf(path), docx(path), archive(path). Có thể import hoặc dùng sẵn json, re, math, datetime, decimal, csv, io, collections, itertools, statistics, base64, glob, os (os chỉ đọc). open(path) chỉ đọc tệp trong thư mục được cấp; ghi bằng save/save_json, không dùng open(...,'w'), json.dump hay .write. Không dùng type, exec, eval, subprocess hay mạng. Excel dùng book(path,values=False), new_book(), save_book(path,wb)."""
 
     source: str = Field(min_length=1, max_length=11500)
 
