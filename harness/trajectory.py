@@ -20,7 +20,15 @@ def atomic(path, obj, key):
     raw = re.sub(r"data:image/[\w.+-]+;base64,[A-Za-z0-9+/=]+", "[image]", raw)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(raw, encoding="utf-8")
-    tmp.replace(path)
+    # Windows can briefly lock a destination while a reader is opening it.
+    for attempt in range(7):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == 6:
+                raise
+            time.sleep(0.02 * 2**attempt)
 
 
 class Trace:
@@ -46,6 +54,12 @@ class Trace:
             "tool_errors": 0,
             "finish_rejections": 0,
             "missing_usage": 0,
+            "critic_calls": 0,
+            "critic_rejects": 0,
+            "critic_errors": 0,
+            "critic_rounds": 0,
+            "repeat_blocks": 0,
+            "survey_chars": 0,
         }
         self.flush()
 
@@ -61,7 +75,7 @@ class Trace:
         atomic(self.folder / "trajectory.json", self.data, self.key)
         atomic(self.folder / "metrics.json", self.stats, self.key)
 
-    def record(self, res, model):
+    def record(self, res, model, kind=None):
         choice = res.choices[0] if res.choices else None
         msg = choice.message if choice else None
         usage = res.usage
@@ -95,6 +109,7 @@ class Trace:
             "extra": {
                 "response_id": res.id,
                 "finish_reason": getattr(choice, "finish_reason", None),
+                **({"kind": kind} if kind else {}),
             },
         }
         for call in getattr(msg, "tool_calls", None) or []:
@@ -118,6 +133,14 @@ class Trace:
             raise ValueError("Gateway thiếu response_id hoặc message")
 
     def observe(self, call_id, status):
-        results = self.steps[-1].setdefault("observation", {"results": []})["results"]
+        target = self.steps[-1]
+        for step in reversed(self.steps):
+            if any(
+                call.get("tool_call_id") == call_id
+                for call in step.get("tool_calls") or []
+            ):
+                target = step
+                break
+        results = target.setdefault("observation", {"results": []})["results"]
         results.append({"source_call_id": call_id, "content": status})
         self.flush()

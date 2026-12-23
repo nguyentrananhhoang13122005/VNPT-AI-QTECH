@@ -157,3 +157,124 @@ sys.exit(bool(errors))
 
 def verifier_args(paths, rules):
     return ["python3", "-I", "-c", VERIFY, json.dumps(paths), json.dumps(rules)]
+
+
+# Read-only deterministic preview of declared outputs for the independent critic.
+INSPECT = r"""
+import csv, json, pathlib, sys, zipfile
+from xml.etree import ElementTree as ET
+root=pathlib.Path('/app/output')
+names=json.loads(sys.argv[1]) if len(sys.argv)>1 else []
+LIMIT=6200
+def clip(value,size):
+    if not isinstance(value,str):
+        try: text=json.dumps(value,ensure_ascii=False,default=str)
+        except Exception: text=str(value)
+    else: text=value
+    text=' '.join(text.split())
+    return text if len(text)<=size else text[:size]+'...'
+def sheet_text(element):
+    return ''.join(t.text or '' for t in element.findall('.//{*}t'))
+def summarize(name):
+    if not isinstance(name,str): return 'đường dẫn không hợp lệ'
+    p=pathlib.Path(name)
+    if not p.is_absolute() or '..' in p.parts: return 'đường dẫn không hợp lệ'
+    rr=root.resolve()
+    try: resolved=p.resolve()
+    except OSError: return 'không đọc được đường dẫn'
+    if root.is_symlink() or (resolved!=rr and rr not in resolved.parents):
+        return 'liên kết hoặc ngoài phạm vi đầu ra'
+    if p.is_symlink(): return 'liên kết không được phép'
+    if not p.exists(): return 'THIẾU'
+    if p.is_dir():
+        items=[str(q.relative_to(p)) for q in sorted(p.rglob('*'))][:12]
+        return 'thư mục; mục: '+clip(items,300)
+    size=p.stat().st_size
+    if size==0: return 'tệp rỗng'
+    if size>8_000_000: return f'tệp lớn {size} byte'
+    suffix=p.suffix.lower()
+    if suffix=='.json':
+        try: data=json.loads(p.read_text(encoding='utf-8-sig'))
+        except Exception as e: return 'JSON lỗi: '+type(e).__name__+': '+str(e)[:140]
+        if isinstance(data,dict):
+            return f'JSON object {len(data)} khóa {list(data)[:15]}; mẫu: '+clip(data,650)
+        if isinstance(data,list):
+            return f'JSON array {len(data)} phần tử; mẫu: '+clip(data[:3],650)
+        return 'JSON '+type(data).__name__+': '+clip(data,250)
+    if suffix=='.csv':
+        try:
+            with p.open(encoding='utf-8-sig',newline='') as f:
+                rows=csv.reader(f,strict=True)
+                header=next(rows,[])
+                count=0; first=[]; last=[]
+                for row in rows:
+                    count+=1
+                    if len(first)<2: first.append(row)
+                    last=row
+            if not header or not any(header): return 'CSV rỗng hoặc thiếu tiêu đề'
+            return f'CSV {count} dòng dữ liệu, {len(header)} cột, tiêu đề {clip(header,220)}, dòng mẫu {clip(first,350)} (cuối: {clip(last,160)})'
+        except Exception as e:
+            return 'CSV lỗi: '+type(e).__name__+': '+str(e)[:140]
+    if suffix in ('.xlsx','.xlsm'):
+        try:
+            with zipfile.ZipFile(p) as z:
+                bad=z.testzip()
+                if bad: return 'XLSX zip lỗi: '+str(bad)
+                wb=ET.fromstring(z.read('xl/workbook.xml'))
+                sheets=[s.attrib.get('name','') for s in wb.findall('./{*}sheets/{*}sheet')]
+                shared=[]
+                if 'xl/sharedStrings.xml' in z.namelist():
+                    ss=ET.fromstring(z.read('xl/sharedStrings.xml'))
+                    shared=[sheet_text(si) for si in ss.findall('./{*}si')]
+                parts=sorted(n for n in z.namelist() if n.startswith('xl/worksheets/sheet') and n.endswith('.xml'))
+                previews=[]
+                for part in parts[:4]:
+                    ws=ET.fromstring(z.read(part))
+                    dim=ws.find('./{*}dimension')
+                    rows=ws.findall('./{*}sheetData/{*}row')
+                    samples=[]
+                    for row in rows[:3]:
+                        vals=[]
+                        for c in row.findall('./{*}c')[:10]:
+                            t=c.attrib.get('t')
+                            if t=='inlineStr':
+                                value=''.join(x.text or '' for x in c.findall('.//{*}t'))
+                            else:
+                                v=c.find('./{*}v')
+                                value=v.text if v is not None and v.text else ''
+                                if t=='s' and value.isdigit() and int(value)<len(shared):
+                                    value=shared[int(value)]
+                            vals.append(value)
+                        samples.append(vals)
+                    previews.append({'part':part.rsplit('/',1)[-1],'dim':dim.attrib.get('ref') if dim is not None else '','rows':len(rows),'sample':samples})
+                return f'XLSX {len(parts)} sheet {sheets}; '+clip(previews,800)
+        except Exception as e:
+            return 'XLSX lỗi: '+type(e).__name__+': '+str(e)[:140]
+    if suffix in ('.pdf','.png','.jpg','.jpeg','.gif','.zip','.gz','.docx','.bin'):
+        return f'tệp {suffix} {size} byte'
+    try:
+        data=p.read_text(encoding='utf-8-sig')
+        return f'văn bản {len(data)} ký tự: '+clip(data,650)
+    except Exception:
+        return f'tệp nhị phân {size} byte'
+lines=[]
+for name in names:
+    lines.append(str(name)+': '+summarize(name))
+if not names:
+    if root.is_dir():
+        items=sorted(str(q.relative_to(root)) for q in root.rglob('*') if q.is_file())[:20]
+        lines.append('Chưa khai báo tệp; /app/output có: '+clip(items,500))
+    else:
+        lines.append('Chưa khai báo tệp; /app/output chưa tồn tại')
+out=[]; total=0
+for line in lines:
+    if total+len(line)+1>LIMIT:
+        out.append('[... tóm tắt cắt bớt ...]')
+        break
+    out.append(line); total+=len(line)+1
+print('\n'.join(out))
+"""
+
+
+def inspect_args(paths):
+    return ["python3", "-I", "-c", INSPECT, json.dumps(paths)]

@@ -9,6 +9,7 @@ from check_kit import KIT, ROOT, check, check_kernel
 from track2.cli import team_env
 
 sys.path.insert(0, str(ROOT))
+from harness.contracts import INSPECT
 from harness.gateway import ALLOWED, check_gateway
 from harness.tools import HTTP_GUI
 from harness.workspace import WEB, WORK
@@ -40,7 +41,7 @@ def check_release():
         "!Dockerfile",
     ]:
         raise ValueError("Cần rà lại phạm vi build Docker")
-    for program in (WEB, WORK, HTTP_GUI):
+    for program in (WEB, WORK, HTTP_GUI, INSPECT):
         compile(program, "<task-helper>", "exec")
     for path in (ROOT / "harness").glob("*.py"):
         source = path.read_text(encoding="utf8")

@@ -30,7 +30,7 @@ Bộ examples gồm sáu tình huống về doanh số, Excel, chuyển đổi d
 3. Model chọn đúng một công cụ ở mỗi bước. Hàm điều phối từ chối gọi đồng thời, đối số sai kiểu, tên công cụ ngoài danh sách hoặc thao tác thiếu thông tin. Khi bị cắt câu trả lời, yêu cầu chia nhỏ bước tiếp theo.
 4. [Trace](../harness/trajectory.py) lưu câu trả lời và response ID trước khi thực thi công cụ, sau đó ghi trạng thái quan sát. Nếu mất điện sau bước gọi model, vẫn có thể đối chiếu bước đã ghi thành công. Không tiếp tục bằng cách sửa log cũ.
 5. Công cụ tạo lệnh cho `environment.exec`, chạy tại `/app` của task. File sinh ra nằm trong container. Ảnh là dữ liệu quan sát gửi về model VNPT AI. Không dùng dịch vụ OCR hay AI bên thứ ba.
-6. Trước khi `finish`, kiểm tra bằng chứng theo kênh rồi chạy kiểm tra tệp nếu được yêu cầu. Nếu không hoàn tất, trạng thái giới hạn hoặc lỗi được ghi lại. Harbor và BTC quyết định kết quả cuối.
+6. Trước khi `finish`, kiểm tra bằng chứng theo kênh rồi chạy kiểm tra tệp nếu được yêu cầu. Sau khi đạt cấu trúc, critic độc lập xem lại đề, tóm tắt tệp tất định và trạng thái gần nhất; critic từ chối sẽ trả lỗi cụ thể để agent sửa. Nếu không hoàn tất, trạng thái giới hạn hoặc lỗi được ghi lại. Harbor và BTC quyết định kết quả cuối.
 
 ## 4. Model và cách sử dụng ngân sách
 
@@ -42,14 +42,16 @@ Bộ examples gồm sáu tình huống về doanh số, Excel, chuyển đổi d
 | V Swift | `vnptai-hackathon-2026/v-swift` | Phần lớn tác vụ | 64K | Bật/tắt qua `chat_template_kwargs.enable_thinking` |
 | V Pro | `vnptai-hackathon-2026/v-pro` | Tác vụ phức tạp, chuỗi thao tác dài | 64K | `reasoning_effort`: `low` / `medium` / `xhigh` (bỏ trống = tắt; không hỗ trợ `minimal`, `high`, `max`) |
 
-### Cấu hình triển khai
+### Cấu hình triển khai 0.4.0
 
-- V Flash xử lý bài tệp có đề ngắn dưới 1.000 ký tự khi không lỗi. V Swift là lựa chọn thường dùng ở các bước còn lại. V Pro được ưu tiên khi có ít nhất hai lần lỗi liên tiếp hoặc bước đầu của đề web hay GUI HTTP dài từ 1.400 ký tự. Mốc ký tự là giả thuyết cần đo, không dự báo chắc độ khó.
-- Lượt thường dùng tối đa 4.096 token trả lời, temperature 0,25 và top_p 0,8. Lượt suy luận dùng 8.192 token, temperature 1 và top_p 0,95. Với V Pro, reasoning_effort được đặt ở mức medium khi cần. Yêu cầu không stream và tắt gọi nhiều công cụ song song.
-- Mỗi lần gọi giới hạn khoảng 60 hoặc 85 giây, rút ngắn theo thời gian còn lại. SDK không tự retry. Vòng điều phối thử tối đa ba lần với lỗi tạm thời. Lỗi cấu hình, sai model hoặc hết quota cần dừng. Lỗi hạ tầng phải nổi lên để CLI áp dụng quy tắc retry của BTC.
-- Khi ngữ cảnh quá dài, rút gọn và thử Flash nếu có trong cấu hình. Thông thường giữ tối đa 9 nhóm hội thoại và khoảng 44.000 ký tự. Chế độ gọn giữ tối đa 3 nhóm và khoảng 16.000 ký tự. Vẫn giữ nhóm gần nhất dù dài. Các mốc ký tự không bằng số token.
+- Ưu tiên V Pro. Khi thiếu V Pro, bước thường ưu tiên V Swift. V Flash dự phòng cho lỗi ngữ cảnh ở bài web hoặc tệp chỉ có văn bản. Ưu tiên độ chính xác ngay cả khi điều này làm thời gian chạy dài hơn.
+- Bước thường dùng tối đa 6.000 token trả lời, temperature 0,15 và top_p 0,8. Bước suy luận dùng 8.192 token, temperature 1 và top_p 0,95. V Pro dùng mức medium khi có hai lỗi liên tiếp, mở đầu bài web/GUI hoặc bài tệp từ 1.200 ký tự, hoặc cần đổi chiến thuật sau thao tác lặp. Tắt suy luận khi còn dưới 90 giây hoặc tối đa bốn bước.
+- Mỗi yêu cầu có khoảng 60 hoặc 85 giây tùy thời gian còn lại. SDK tắt tự thử lại. Tối đa năm lần gọi khi gặp 429 tạm thời, ba với lỗi tạm thời khác. Tôn trọng Retry-After; khi không có header này, thời gian chờ cơ bản có giới hạn 45 giây kèm độ lệch ngẫu nhiên nhỏ. Hết quota hoặc cấu hình sai sẽ dừng. Sau khi hết số lần thử, chuyển lỗi hạ tầng cho CLI của BTC.
+- Giữ tối đa 12 nhóm hội thoại và khoảng 30.000 ký tự. Chế độ gọn giữ tối đa 6 nhóm và khoảng 16.000 ký tự. Rút gọn phần giữa các phản hồi cũ dài. Giữ trọn nhóm mới nhất, đề và dữ liệu tham chiếu ở phần đầu ổn định; ngân sách, trạng thái, reminder, sổ việc và hướng dẫn GUI nằm ở tin nhắn động cuối. Các tin user liền nhau được gộp khi gửi. Mốc ký tự chỉ dùng để điều phối lịch sử.
 - Giữ cặp tool call và kết quả cùng nhóm, chỉ giữ một ảnh gần nhất trong ngữ cảnh gửi đi. Dùng `note` tối đa 2.200 ký tự cho mã đã xử lý, điều kiện quyết định, dữ liệu đang thiếu và thao tác cần kiểm tra. Sổ ghi chú không có quyền thay đổi mục tiêu của đề.
-- Agent bắt đầu thu gọn khi còn dưới 85 giây hoặc đã dùng từ 190.000 token. Kiểm tra ngưỡng 275.000 token trước mỗi bước. Lượt cuối có thể vượt ngưỡng vì usage chỉ được biết sau khi model trả về. Giới hạn vòng lặp là 32 bước thường hoặc 55 bước GUI. Dừng khi có 5 bước lỗi liên tiếp.
+- Agent thu gọn khi còn dưới 100 giây, đã dùng từ 300.000 token hoặc gặp một số lỗi gateway. Kiểm tra ngưỡng 550.000 token trước mỗi bước. Bước cuối có thể vượt ngưỡng vì chỉ biết usage khi model trả về. Giới hạn 48 bước cho tệp, 56 cho web và 65 cho GUI. Dừng khi có 5 bước lỗi liên tiếp. Thao tác y hệt lần ba liên tiếp bị chặn trước khi thực thi.
+- Khi còn ít bước, thời gian hoặc token, agent kiểm tra sớm các tệp bắt buộc một lần để dành thời gian sửa lỗi. Khi gọi **finish** vẫn phải kiểm tra lại. Danh sách lần gửi chỉ giúp theo dõi hoạt động. Để xác minh cần đối chiếu giá trị thật sau ghi với yêu cầu.
+- Sau khi cấu trúc đầu ra đạt, critic độc lập tách ngữ cảnh xem lại đề, tóm tắt tất định đầu ra, trạng thái công cụ, trang cuối và bằng chứng khai báo; dùng V Swift cho văn bản và V Pro khi có ảnh, tối đa hai vòng. Critic từ chối sẽ trả lỗi cụ thể cho agent sửa; lỗi API, timeout hoặc phán quyết không hợp lệ được bỏ qua an toàn.
 - Đề quy định tối đa 600 giây. Mốc nội bộ 550 giây tạo khoảng trống cho đóng kết nối, ghi log và hạ tầng. Đây là cách đội tự quản lý thời gian, không thay cấu hình Harbor.
 
 ## 5. Thao tác trong container
@@ -64,7 +66,7 @@ Bộ examples gồm sáu tình huống về doanh số, Excel, chuyển đổi d
 | `note` | Cập nhật trạng thái công việc cho bước sau. | Không đưa khóa, cookie, token hoặc dữ liệu ngoài phạm vi vào ghi chú. |
 | `finish` | Kết thúc sau khi lưu và kiểm tra. | Nội dung bằng chứng do model tóm tắt. Không tự cấp điểm. |
 
-[Chương trình xử lý dữ liệu](../harness/workspace.py) cho phép đọc các thư mục đầu vào được hỗ trợ, ghi vào `/app/output` hoặc `/tmp/qtech`. `files` liệt kê tệp, `read` đọc bytes, `text` đọc văn bản, `pdf` tách chữ, `archive` lấy nội dung tệp tar trong bộ nhớ. `book` mở workbook, `save_book` lưu workbook, `save` ghi chuỗi hoặc bytes. Mỗi lần gọi là một tiến trình mới. Các tệp trung gian phải ở thư mục tạm. Bộ lọc cú pháp chỉ giảm bề mặt thao tác. Vẫn cần cách ly bằng container và mạng chính thức của BTC.
+[Chương trình xử lý dữ liệu](../harness/workspace.py) cho phép đọc các thư mục đầu vào được nêu trong đề (trừ `output` và `tests`), ghi vào `/app/output` hoặc `/tmp/qtech`. `files` liệt kê tệp, `read` đọc bytes, `text` đọc văn bản, `pdf` tách chữ, `archive` lấy nội dung tệp tar trong bộ nhớ, `norm` chuẩn hóa Unicode NFC và gộp khoảng trắng. `book` mở workbook, `save_book` lưu workbook, `save` ghi chuỗi hoặc bytes. Mỗi lần gọi là một tiến trình mới. Các tệp trung gian phải ở thư mục tạm. Bộ lọc cú pháp chỉ giảm bề mặt thao tác. Vẫn cần cách ly bằng container và mạng chính thức của BTC.
 
 ## 6. Bằng chứng đúng nghiệp vụ
 

@@ -92,6 +92,22 @@ Mục tiêu nội bộ của oracle là 1,0 theo README của kit. Nếu kết q
 
 Chỉ thêm `--examples` khi job gồm đúng sáu ví dụ, ba lượt mỗi ví dụ. Mục tiêu kiểm tra này do QTECH đặt. Bài public không có điểm cục bộ. Kiểm tra GUI riêng vì bộ ví dụ không bao gồm GUI.
 
+### Chạy bản tiếp theo sau một batch public
+
+[after_batch.py](../scripts/after_batch.py) xếp đúng một lượt public với mã mới trên máy hiện tại. Mỗi bài dùng một lượt theo CLI, chạy tuần tự. Script chỉ đóng gói và kiểm tra ZIP tại máy. Mỗi lượt dùng quota thật của đội.
+
+1. Nạp `scripts/environment.ps1` từ gốc dự án. Đặt `$prev` là mã batch cũ và `$next` là mã mới. Cả hai dùng [public_batch.py](../scripts/public_batch.py).
+2. Chạy `& $py scripts/after_batch.py $prev $next --prepare` một lần để chốt mã nguồn đã kiểm thử. Chỉ sao chép các tệp Python của harness vào `.local/queue/<mã mới>/harness`.
+3. Chạy `& $py scripts/after_batch.py $prev $next` để đợi. Khi chạy nền trên Windows, dùng `Start-Process` với `-WindowStyle Hidden`, đúng môi trường và thư mục gốc. Mở `.local/queue/<mã mới>/queue.json` để xem PID, số lượt đã xong và mốc cập nhật. Chỉ cho phép một tiến trình chờ cùng mã.
+4. Trong trạng thái `waiting`, cứ 30 giây tiến trình kiểm tra trạng thái cuối của batch cũ. Sau khi wrapper cũ kết thúc các bước chạy lại và xử lý đóng gói, tiến trình đối chiếu 100 kết quả riêng biệt với danh sách của kit. Bài sai hoặc lỗi harness đã có kết quả vẫn tính là đã chạy. Nếu hết quota hoặc mã nguồn chờ bị đổi, tiến trình dừng. Khi đủ điều kiện, script dùng bản đã chốt và chuyển sang `.local/<mã mới>/tien-do.md` để theo dõi tiến độ.
+5. Giữ máy thức, có mạng và Docker đang chạy. Nếu chỉ tiến trình chờ bị ngắt, chạy lại bước 3 với cùng hai mã. Nếu một batch đang chạy bị gián đoạn thì dùng `& $py scripts/public_batch.py $maBiGianDoan --resume` đúng mã đó sau khi chắc chắn tiến trình cũ đã dừng. Để hủy khi vẫn đang chờ, tạo tệp rỗng `.local/queue/<mã mới>/cancel`.
+
+### Đọc kết quả theo tiêu chí hai vòng
+
+- Vòng 1 chấm độ chính xác trên 100 bài public. Điểm để tham khảo. Trạng thái `finished`, số tệp và số lượt không có ngoại lệ chỉ phản ánh việc thực thi.
+- Vòng 2 chấm độ chính xác 70 điểm, làm đúng cả ba lượt 20 điểm và hiệu quả token 10 điểm. Dùng các ví dụ có điểm để đo thử. Không chạy ba lượt trong một batch public.
+- [report.py](../scripts/report.py) chỉ tính trung bình điểm khi mọi lượt có điểm. Tỷ lệ đúng 3/3 cần đủ ba lượt có điểm cho từng bài cùng phiên bản. Báo cáo tách token trung bình trên lượt đúng hoàn toàn và tổng chi phí mọi lượt chia cho số lượt đúng. BTC quyết định cách quy đổi thành điểm.
+
 ## 4. Khi gặp sự cố
 
 | Dấu hiệu | Cách xử lý |

@@ -80,17 +80,30 @@ def test_history():
         )
     h.compact = True
     messages = h.messages(55, 50)
-    assert [m["tool_call_id"] for m in messages[3::2]] == [str(i) for i in range(9, 15)]
+    assert messages[1]["content"] == "đề"
+    assert (
+        messages[-1]["role"] == "user" and "Môi trường files" in messages[-1]["content"]
+    )
+    assert [m["tool_call_id"] for m in messages if m["role"] == "tool"] == [
+        str(i) for i in range(9, 15)
+    ]
     assert sum(isinstance(m["content"], list) for m in messages) == 1
-    for i in range(2, len(messages), 2):
+    for i in range(2, len(messages) - 1, 2):
         assert messages[i]["tool_calls"][0]["id"] == messages[i + 1]["tool_call_id"]
 
     sent = model_messages(messages)
-    assert sent[:-2] == messages[:-1]
-    assert sent[-2]["role"] == "tool" and sent[-2]["tool_call_id"] == "14"
-    assert isinstance(sent[-2]["content"], str)
-    assert sent[-1]["role"] == "user"
-    assert sent[-1]["content"][1:] == [{"type": "image_url"}]
+    assert len(sent) == len(messages)
+    assert sent[-1]["role"] == "user" and isinstance(sent[-1]["content"], list)
+    assert sent[-1]["content"][1] == {"type": "image_url"}
+    assert sent[-1]["content"][-1]["type"] == "text"
+    assert sent[-2]["role"] == "tool" and isinstance(sent[-2]["content"], str)
+    merged = model_messages(
+        [
+            {"role": "user", "content": "một"},
+            {"role": "user", "content": "hai"},
+        ]
+    )
+    assert merged == [{"role": "user", "content": "một\n\nhai"}]
 
 
 def response(i, name, raw):
@@ -120,6 +133,7 @@ def test_solve(tmp_path):
                         response(2, "work", '{"source":"test not-a-real-key"}'),
                         response(3, "work", '{"source":"print(1)"}'),
                         response(4, "finish", '{"evidence":"verified"}'),
+                        response(5, "verdict", '{"ok":true,"problems":[]}'),
                     ]
                 )
             )
@@ -136,16 +150,19 @@ def test_solve(tmp_path):
         )
     )
     assert state == "finished" and trace.stats["finish_rejections"] == 1
+    assert trace.stats["critic_calls"] == 1 and trace.stats["critic_rounds"] == 1
+    assert trace.stats["critic_rejects"] == 0 and trace.stats["critic_errors"] == 0
     assert (
-        ctx.n_input_tokens == 40
-        and ctx.n_output_tokens == 20
-        and ctx.n_cache_tokens == 8
+        ctx.n_input_tokens == 50
+        and ctx.n_output_tokens == 25
+        and ctx.n_cache_tokens == 10
     )
-    assert ctx.model_usage["v-swift"].n_input_tokens == 40
+    assert ctx.model_usage["v-swift"].n_input_tokens == 50
     raw = (tmp_path / "trajectory.json").read_text(encoding="utf8")
     assert "not-a-real-key" not in raw
-    assert len(Trajectory.model_validate_json(raw).steps) == 5
-    assert env.exec.await_count == 2
+    steps = Trajectory.model_validate_json(raw).steps
+    assert len(steps) == 6 and steps[-1].extra["kind"] == "critic"
+    assert env.exec.await_count == 3
 
 
 def test_repeat_failure():
@@ -191,7 +208,11 @@ def test_verifier(tmp_path, name, data, expected):
 
 def test_budget_and_route():
     assert pick(["x/v-flash", "x/v-pro"], 1, 2, "files", 100) == ("x/v-pro", True)
-    assert pick(["x/v-swift"], 0, 0, "web", 100) == ("x/v-swift", False)
+    assert pick(["x/v-swift"], 0, 0, "web", 100) == ("x/v-swift", True)
+    assert pick(["x/v-flash", "x/v-pro"], 0, 0, "files", 100) == ("x/v-pro", False)
+    assert pick(["x/v-flash", "x/v-pro"], 0, 0, "files", 1200) == ("x/v-pro", True)
+    assert pick(["x/v-flash", "x/v-pro"], 0, 0, "http_gui", 10) == ("x/v-pro", True)
+    assert pick(["x/v-flash", "x/v-pro"], 0, 0, "x11", 10) == ("x/v-pro", True)
 
 
 def test_report():
