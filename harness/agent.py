@@ -138,6 +138,7 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                         history.mode == "web"
                         and not history.fallback
                         and remaining < 300
+                        and getattr(tools, "write_attempts", 0) > 0
                         and not recent_image(history)
                     ):
                         alt = fallback_model(models, model)
@@ -296,6 +297,11 @@ async def solve(client, models, instruction, environment, trace, deadline):
             history.status += (
                 f"\nĐã mất {int(trace.stats['retry_wait_seconds'])} giây chờ giới hạn API. "
                 "Gom work và in gọn, không đọc lại tệp/trang đã có; bắt đầu ghi ngay khi đủ dữ liệu."
+            )
+        if history.fallback and not recent_image(history):
+            history.status += (
+                "\nĐang dùng mô hình dự phòng để hoàn tất: chỉ xử lý phần còn thiếu, "
+                "kiểm tra ngắn và gọi finish; không đọc lại dữ liệu hay tính lại từ đầu."
             )
         if failures >= 7:
             return "stalled"
