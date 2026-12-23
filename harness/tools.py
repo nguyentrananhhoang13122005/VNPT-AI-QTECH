@@ -359,14 +359,19 @@ def request(path, data=None):
     return opener.open(req, timeout=10).read(4_500_001)
 acts=json.loads(sys.argv[1])
 acts=acts if isinstance(acts,list) else [acts]
+notes=[]
 try:
     for act in acts:
         if act['type'] == 'wait':
             time.sleep(max(1, min(10, int(act['seconds']))))
         elif act['type'] != 'screenshot':
-            request('action',json.dumps(act).encode())
+            reply=request('action',json.dumps(act).encode())
+            if len(reply)<600:
+                notes.append(reply.decode(errors='replace').replace('\\n',' ')[:300])
             time.sleep(0.08)
     time.sleep(0.4)
+    if notes:
+        print('GUI_NOTE '+' | '.join(notes))
     print(base64.b64encode(request('screenshot')).decode())
 except urllib.error.HTTPError as e:
     print('HTTP',e.code,e.read(500).decode(errors='replace').replace(token,'[redacted]'))
@@ -480,9 +485,23 @@ def parse_output(res, image=False):
             png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB`\x82")
         ):
             return "PNG không hoàn chỉnh, lấy lại ảnh.", False
-        return [
+        notes = [
+            line.strip()[len("GUI_NOTE ") :]
+            for line in stdout.splitlines()
+            if line.startswith("GUI_NOTE ")
+        ]
+        content = [
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}}
-        ], True
+        ]
+        if notes:
+            content.insert(
+                0,
+                {
+                    "type": "text",
+                    "text": "Phản hồi thao tác GUI: " + " | ".join(notes)[-400:],
+                },
+            )
+        return content, True
     return bounded(stdout + "\n" + (res.stderr or "")).strip() or "exit 0", True
 
 
