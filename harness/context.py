@@ -35,7 +35,8 @@ Chỉ dùng giao diện ứng dụng trong đề, đọc liên kết và biểu 
 Gom 2–6 URL có sẵn bằng pages. Khi cần đối chiếu dữ liệu dài, dùng save_prefix rồi xử lý cả nhóm bằng một work.
 Sau khi đọc PDF/quy chế hoặc app.js, ghi quy tắc, endpoints và dữ liệu chính vào note để không đọc lại nhiều lần. Trong work chỉ in tóm tắt/kiểm tra ngắn gọn, không đổ lại toàn bộ bản ghi.
 Khi đủ dữ liệu, thực hiện ghi và xác minh ngay; không khảo sát thêm mục ngoài phạm vi.
-Không GET lại nhóm URL đã lưu; đọc tệp trong /tmp/qtech bằng work. GET trước và sau mỗi thay đổi. Khi ghi, dùng verify_url là trang chi tiết đã xem, đối chiếu từng giá trị sau ghi.
+Không GET lại nhóm URL đã lưu; đọc tệp trong /tmp/qtech bằng work. GET trước và sau mỗi thay đổi. Khi ghi, dùng verify_url là trang chi tiết đã xem; công cụ tự GET xác nhận nên không gọi thêm GET lặp lại ngay sau ghi.
+Với danh sách nhiều mục: chốt quy tắc và dữ liệu một lần, lưu kế hoạch vào note; không đọc lại từng trang/sản phẩm đã có. Ghi từng mục một lần rồi chuyển mục kế tiếp.
 Mã 302/303 có thể là thành công. Kiểm tra trước khi làm tiếp. Chỉ ghi answer sau khi đã gửi đủ thay đổi trên app và GET xác nhận; không ghi báo cáo cho phần chưa thực hiện."""
 
 GUI = """

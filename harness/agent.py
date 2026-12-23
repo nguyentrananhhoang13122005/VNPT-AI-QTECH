@@ -269,6 +269,12 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 "\nĐối chiếu đề và các nguồn đã đọc. Liệt kê phần thiếu trong note nếu cần. "
                 "Gom dữ liệu, tính toán bằng work rồi hoàn tất đầu ra. Chỉ ghi vào ứng dụng khi đề yêu cầu."
             )
+        if history.mode == "web" and step in (50, 80) and not tools.write_attempts:
+            history.status += (
+                "\nĐã nhiều bước chưa ghi. Nếu đề yêu cầu cập nhật ứng dụng, hãy chốt dữ liệu, "
+                "tính một lần bằng work rồi bắt đầu ghi ngay; không đọc lại dữ liệu đã có. "
+                "Ghi từng mục một lần với verify_url để công cụ tự xác nhận."
+            )
         if (
             check_due
             and tools.paths
