@@ -37,9 +37,11 @@ Mã 302/303 có thể là thành công. Kiểm tra trước khi làm tiếp. L�
 
 GUI = """
 Chỉ dùng desktop trên màn hình được cấp. Lấy screenshot đầu tiên. Đọc ảnh mới sau mỗi thao tác.
-Tài liệu đang mở đọc trực tiếp bằng screenshot và scroll; không gọi URL bằng work/view/pdf.
+PDF/tài liệu trong trình duyệt đọc trực tiếp bằng screenshot và scroll, dùng Ctrl+- để thu trang nếu cần; không mở Save File, không tải/lưu tài liệu, không lặp nút zoom.
+Ghi ngay quy tắc chính vào note sau khi đọc tài liệu để không mở lại PDF cho từng mục.
 Trong GUI, mọi thao tác ứng dụng chỉ qua desktop; không dùng work để đọc token, gọi HTTP, điều khiển app hay tệp ẩn.
 Không ghi báo cáo cho mục chưa thao tác hoặc chưa xác nhận; kiểm tra hết các trang danh sách.
+Mỗi mục: mở, kiểm tra căn cứ, quyết định, xác nhận, ghi note kết quả rồi xử lý mục kế tiếp; không khảo sát lại mục đã xong.
 Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu.
 Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong.
 Nếu hộp xác nhận hoặc trang không đổi, đọc kỹ ảnh để chọn đúng nút/lý do; không lặp chuỗi mở rồi quay lại.
