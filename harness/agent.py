@@ -108,7 +108,7 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
         except APIStatusError as e:
             reason = f"http_{e.status_code}"
             message = str(e).lower()
-            if attempt >= (4 if e.status_code == 429 else 2):
+            if attempt >= 4:
                 raise
             if e.status_code == 400 and any(
                 s in message for s in ("context", "ngữ cảnh", "too long")
@@ -152,6 +152,10 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                         delay = rate_limit_delay(e.response.headers, attempt)
                         if attempt and trace.stats["tokens"] > 65000:
                             history.compact = True
+                else:
+                    think = False
+                    if attempt and trace.stats["tokens"] > 65000:
+                        history.compact = True
             if deadline - time.monotonic() < 12 + delay:
                 raise
         except (TimeoutError, APIConnectionError) as e:
