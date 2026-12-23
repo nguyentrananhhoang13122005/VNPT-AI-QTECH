@@ -356,6 +356,11 @@ def _isdir(s):
 def _listdir(s='/app'):
     p=path(s)
     return sorted(x.name for x in p.iterdir() if not x.name.startswith('.'))
+def _getsize(s):
+    return path(s).stat().st_size
+def _stat(s):
+    st=path(s).stat()
+    return types.SimpleNamespace(st_size=st.st_size,st_mode=st.st_mode,st_mtime=st.st_mtime)
 def _walk(top='/app'):
     if str(top)=='/app':
         for base in sorted(set(str(r) for r in roots if str(r).startswith('/app/'))):
@@ -384,8 +389,8 @@ def expose(module,names):
     return types.SimpleNamespace(**{k:getattr(module,k) for k in names.split()})
 glob_ns=types.SimpleNamespace(glob=glob_files)
 os_ns=types.SimpleNamespace(
-    path=types.SimpleNamespace(exists=_exists,isfile=_isfile,isdir=_isdir,join=_pp.join,basename=_pp.basename,dirname=_pp.dirname),
-    listdir=_listdir,walk=_walk,makedirs=mkdir,mkdir=mkdir)
+    path=types.SimpleNamespace(exists=_exists,isfile=_isfile,isdir=_isdir,join=_pp.join,basename=_pp.basename,dirname=_pp.dirname,getsize=_getsize),
+    listdir=_listdir,walk=_walk,stat=_stat,makedirs=mkdir,mkdir=mkdir)
 imports={'json':json,'re':re,'math':math,'datetime':datetime,'decimal':decimal,'csv':csv,'io':expose(io,'StringIO BytesIO'),
     'collections':collections,'itertools':itertools,'statistics':statistics,'html':html,
     'hashlib':hashlib,'unicodedata':unicodedata,'base64':base64,'glob':glob_ns,'os':os_ns,

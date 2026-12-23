@@ -149,6 +149,7 @@ def test_work_safe_imports_and_open(tmp_path):
         "print(sorted(keys(d)), math.ceil(1.2), "
         "int(Decimal('1.1').quantize(Decimal('1'), rounding=ROUND_CEILING)))\n"
         "print(os.path.isfile(p), os.path.exists(p), bool(re.search('demo', p)))\n"
+        "print(os.path.getsize(p) == os.stat(p).st_size > 0)\n"
     )
     cmd = shlex.split(work_command(code, roots))
     r = subprocess.run(
