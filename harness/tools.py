@@ -72,7 +72,7 @@ class Pages(Input):
 
 
 class View(Input):
-    """Xem ảnh hoặc một trang PDF trong thư mục dữ liệu được cấp hoặc /tmp/qtech. crop=[x,y,width,height] theo pixel ảnh gốc. PDF ở 140 dpi."""
+    """Xem ảnh hoặc một trang PDF trong thư mục dữ liệu được cấp hoặc /tmp/qtech. crop=[x,y,width,height] theo pixel ảnh gốc. PDF ở 140 dpi. Với PDF ưu tiên work pdf(path) để lấy chữ; view chỉ xem ảnh/chữ ký, tối đa 6 lần/trang."""
 
     path: str
     page: int = Field(default=1, ge=1, le=999)
@@ -486,6 +486,7 @@ class Tools:
         self.pages_read = set()
         self.page_prefixes = set()
         self.page_files = {}
+        self.views = {}
         self.web_version = 0
         self.installed = False
         self.screen = None
@@ -679,6 +680,24 @@ class Tools:
                 raise
             return "Lệnh quá giờ. Cần xác minh trạng thái trước khi ghi tiếp.", False
 
+    def guard_view(self, arg):
+        pdf = arg.path.lower().endswith(".pdf")
+        key = (arg.path, arg.page if pdf else 0)
+        limit = 6 if pdf else 12
+        count = self.views.get(key, 0) + 1
+        if count > limit:
+            if pdf:
+                return (
+                    "Đã xem trang PDF quá nhiều lần. Dùng work "
+                    "`print(pdf(path))` để lấy toàn bộ chữ của trang; "
+                    "không cắt lặp trang này."
+                )
+            return (
+                "Đã xem ảnh này quá nhiều lần. Dùng ảnh đã có hoặc đổi vùng xem khác."
+            )
+        self.views[key] = count
+        return None
+
     async def dispatch(self, arg, seconds):
         gui = self.history.mode in ("http_gui", "x11")
         desktop_action = (
@@ -731,6 +750,9 @@ class Tools:
                                 False,
                             )
                 elif isinstance(arg, View):
+                    blocked = self.guard_view(arg)
+                    if blocked:
+                        return blocked, False
                     cmd = view_command(arg, self.roots)
                 else:
                     cmd = gui_command(self.history.mode, arg)

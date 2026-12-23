@@ -274,6 +274,14 @@ def test_solve(tmp_path):
     assert env.exec.await_count == 3
 
 
+def test_view_guard_limits_pdf():
+    tools = Tools(NS(), History("doc", "files"))
+    for _ in range(6):
+        assert tools.guard_view(View(path="/app/files/a.pdf", page=2)) is None
+    assert "pdf" in tools.guard_view(View(path="/app/files/a.pdf", page=2))
+    assert tools.guard_view(View(path="/app/files/a.pdf", page=3)) is None
+
+
 def test_repeat_failure():
     env = NS(exec=AsyncMock(side_effect=TimeoutError))
     tools = Tools(env, History("http://shop.local:8080/admin", "web"))
