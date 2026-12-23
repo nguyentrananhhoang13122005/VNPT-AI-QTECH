@@ -151,6 +151,22 @@ def test_http_gui_payloads():
     assert "Next" in gui_command("x11", Desktop(action="key", key="next"))
 
 
+def test_desktop_guard_breaks_click_loops():
+    h = History("d?", "http_gui")
+    click = json.dumps({"action": "click", "x": 275, "y": 439})
+    back = json.dumps({"action": "key", "key": "alt+Left"})
+    zoom = json.dumps({"action": "key", "key": "ctrl+-"})
+    scroll = json.dumps({"action": "scroll", "amount": 5})
+    for _ in range(3):
+        assert h.guard("desktop", click)
+        assert h.guard("desktop", back)
+    assert not h.guard("desktop", click)
+    assert h.repeat_blocks == 1
+    for _ in range(5):
+        assert h.guard("desktop", zoom)
+        assert h.guard("desktop", scroll)
+
+
 def test_history():
     h = History("đề", "files")
     h_web = History("đề", "web")
