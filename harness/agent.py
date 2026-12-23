@@ -261,7 +261,7 @@ async def solve(client, models, instruction, environment, trace, deadline):
         remaining = deadline - time.monotonic()
         if trace.stats["tokens"] >= 300000 or remaining < 100:
             history.compact = True
-        if failures >= 5:
+        if failures >= 7:
             return "stalled"
         history.status = redact(tools.status(), trace.key)
         if history.mode == "web" and step in (12, 24) and not tools.write_attempts:
@@ -376,6 +376,15 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 return "finished"
         failures = 0 if ok and len(calls) == 1 else failures + 1
         history.groups.append(group)
+        if failures in (3, 5) and len(calls) == 1:
+            history.groups.append(
+                [
+                    {
+                        "role": "user",
+                        "content": "Đã lỗi liên tiếp. Đọc kỹ thông báo, đổi cách làm và dùng đúng tham số. Không đọc token hay tệp ẩn; không truyền URL cho work/view/pdf; với PDF web dùng web save. Nếu bế tắc, dùng dữ liệu đã đọc để hoàn tất phần còn lại.",
+                    }
+                ]
+            )
     return "step_limit"
 
 

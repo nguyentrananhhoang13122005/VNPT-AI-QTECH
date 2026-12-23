@@ -111,7 +111,14 @@ def test_excel_install_denies_other_packages():
 
 
 @pytest.mark.parametrize(
-    "source", ["import os", "open('x')", "exec('foo')", "globals()", "import requests"]
+    "source",
+    [
+        "exec('foo')",
+        "globals()",
+        "import requests",
+        "import subprocess",
+        "import pathlib",
+    ],
 )
 def test_work_validation(source):
     with pytest.raises((ValueError, TypeError)):
@@ -119,8 +126,66 @@ def test_work_validation(source):
 
 
 def test_nested_import_feedback():
-    with pytest.raises(TypeError, match="Dòng 2.*import.*re"):
-        work_command("def f():\n    import re", roots_for(""))
+    assert work_command("def f():\n    import re", roots_for(""))
+    with pytest.raises(TypeError, match="Dòng 2.*requests"):
+        work_command("def f():\n    import requests", roots_for(""))
+
+
+def test_work_safe_imports_and_open(tmp_path):
+    inputs = tmp_path / "inputs"
+    inputs.mkdir()
+    output = tmp_path / "out"
+    temp = tmp_path / "temp"
+    data = inputs / "demo.json"
+    data.write_text('{"b": 2, "a": 1}', encoding="utf-8")
+    roots = [str(output), str(temp), str(inputs)]
+    code = (
+        "import glob, json, math, os, re\n"
+        "from decimal import Decimal, ROUND_CEILING\n"
+        "from json import load\n"
+        "from os.path import join\n"
+        f"p=glob.glob({str(inputs / '*.json')!r})[0]\n"
+        "with open(p, encoding='utf-8') as f: d=json.load(f)\n"
+        "print(sorted(keys(d)), math.ceil(1.2), "
+        "int(Decimal('1.1').quantize(Decimal('1'), rounding=ROUND_CEILING)))\n"
+        "print(os.path.isfile(p), os.path.exists(p), bool(re.search('demo', p)))\n"
+    )
+    cmd = shlex.split(work_command(code, roots))
+    r = subprocess.run(
+        [sys.executable, *cmd[1:]],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "['a', 'b'] 2 2" in r.stdout and "True True True" in r.stdout
+    with pytest.raises(TypeError):
+        work_command("import requests", roots)
+    for bad in (f"open({str(tmp_path / 'outside')!r})", "open('/app/.session')"):
+        cmd = shlex.split(work_command(bad, roots))
+        r = subprocess.run(
+            [sys.executable, *cmd[1:]],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert r.returncode == 1 and "ValueError" in r.stderr
+    cmd = shlex.split(work_command("print(pdf('http://x.test/a.pdf'))", roots))
+    r = subprocess.run(
+        [sys.executable, *cmd[1:]],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert r.returncode == 1 and "URL" in r.stderr
+
+
+def test_web_save_relative_uses_scratch():
+    cmd = shlex.split(web_command(Web(url=URL, save="page.html"), URL))
+    assert json.loads(cmd[-1])["save"] == "/tmp/qtech/page.html"
 
 
 @pytest.mark.parametrize(

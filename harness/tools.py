@@ -39,7 +39,7 @@ class Input(BaseModel):
 
 
 class Work(Input):
-    """Python mới mỗi lần. Dùng print. Không import, open, type, os. Có kind(x) trả tên kiểu, norm(s) chuẩn hóa Unicode NFC và gộp khoảng trắng, files(folder='/app/files') đệ quy, read(path) bytes, text(path,encoding='utf-8-sig') cả .gz, pdf(path), docx(path), archive(path) tar thành dict tên:bytes. load_json(path), save_json(path,data), mkdir(path), save(path,str hoặc bytes) tự tạo thư mục. Có json, csv, io, re, datetime, math, Decimal, decimal, itertools, collections, statistics, base64, html, ET, hashlib, unicodedata. Excel dùng book(path,values=False), new_book(), save_book(path,wb)."""
+    """Python mới mỗi lần. Dùng print. Có kind(x), keys(x), norm(s), files(folder='/app/files'), read(path), text(path), load_json(path), save(path,data), save_json(path,data), mkdir(path), pdf(path), docx(path), archive(path). Có thể import hoặc dùng sẵn json, re, math, datetime, decimal, csv, io, collections, itertools, statistics, base64, glob, os (os chỉ đọc). open(path) chỉ đọc tệp trong thư mục được cấp; ghi bằng save. Không dùng type, exec, eval, subprocess hay mạng. Excel dùng book(path,values=False), new_book(), save_book(path,wb)."""
 
     source: str = Field(min_length=1, max_length=11500)
 

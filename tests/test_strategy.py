@@ -146,14 +146,13 @@ def test_identical_reads_warn_only_on_identical_results():
     "source,help_text",
     [
         ("print(type(a))", "kind"),
-        ("os.makedirs('x')", "mkdir"),
-        ("open('x')", "text"),
         ("wb.save('x')", "save_book"),
         ("print(dir(x))", "keys"),
+        ("import requests", "requests"),
     ],
 )
 def test_actionable_hints(source, help_text):
-    with pytest.raises(ValueError, match="Dòng 1.*" + help_text):
+    with pytest.raises((ValueError, TypeError), match="Dòng 1.*" + help_text):
         work_command(source, roots_for(""))
 
 
