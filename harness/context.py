@@ -327,6 +327,11 @@ class History:
         kept = []
         chars = 0
         seen_image = False
+        tight = self.compact and used >= 550000
+        max_groups = 4 if tight else (6 if self.compact else 12)
+        max_chars = 10000 if tight else (16000 if self.compact else 30000)
+        old_age = 1 if tight else (2 if self.compact else 3)
+        old_chars = 350 if tight else (650 if self.compact else 1400)
         for age, group in enumerate(reversed(self.groups)):
             turn = []
             for item in group:
@@ -337,12 +342,10 @@ class History:
                             "content": "[ảnh trước đã bỏ, lấy ảnh mới khi cần]",
                         }
                     seen_image = True
-                elif age >= (2 if self.compact else 3) and item["role"] == "tool":
+                elif age >= old_age and item["role"] == "tool":
                     item = {
                         **item,
-                        "content": shorten_old_result(
-                            item["content"], 650 if self.compact else 1400
-                        ),
+                        "content": shorten_old_result(item["content"], old_chars),
                     }
                 turn.append(item)
             size = sum(
@@ -351,10 +354,7 @@ class History:
                 else 3800
                 for m in turn
             )
-            if kept and (
-                len(kept) >= (6 if self.compact else 12)
-                or chars + size > (16000 if self.compact else 30000)
-            ):
+            if kept and (len(kept) >= max_groups or chars + size > max_chars):
                 break
             kept.append(turn)
             chars += size

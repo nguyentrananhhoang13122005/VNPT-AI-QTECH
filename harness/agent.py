@@ -259,8 +259,13 @@ async def solve(client, models, instruction, environment, trace, deadline):
         if trace.stats["tokens"] >= TOKEN_LIMIT:
             return "token_limit"
         remaining = deadline - time.monotonic()
-        if trace.stats["tokens"] >= 300000 or remaining < 100:
+        if trace.stats["tokens"] >= 180000 or remaining < 100:
             history.compact = True
+        if trace.stats.get("retry_wait_seconds", 0) >= 10:
+            history.status += (
+                f"\nĐã mất {int(trace.stats['retry_wait_seconds'])} giây chờ giới hạn API. "
+                "Gom work và in gọn, không đọc lại tệp/trang đã có; bắt đầu ghi ngay khi đủ dữ liệu."
+            )
         if failures >= 7:
             return "stalled"
         history.status = redact(tools.status(), trace.key)
