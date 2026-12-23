@@ -54,6 +54,15 @@ def fallback_model(models, current):
     return ""
 
 
+def web_get(name, arguments):
+    if name != "web":
+        return False
+    try:
+        return json.loads(arguments).get("method", "GET") == "GET"
+    except (TypeError, ValueError):
+        return False
+
+
 def recent_image(history):
     groups = history.groups[-(6 if history.compact else 12) :]
     return any(isinstance(m.get("content"), list) for g in groups for m in g)
@@ -398,6 +407,21 @@ async def solve(client, models, instruction, environment, trace, deadline):
             elif len(calls) > 1:
                 result, ok = (
                     "Chỉ được gọi một công cụ. Chưa thực thi thao tác nào.",
+                    False,
+                )
+            elif (
+                history.mode == "web"
+                and history.needs_write
+                and step >= 50
+                and not getattr(tools, "write_attempts", 0)
+                and (
+                    name in ("work", "view", "gallery", "pages")
+                    or web_get(name, call.function.arguments)
+                )
+            ):
+                result, ok = (
+                    "Đã đủ bước khảo sát. Bắt buộc bắt đầu ghi thay đổi trên ứng dụng "
+                    "bằng web (POST/PUT/PATCH) ngay; dùng dữ liệu đã đọc, chỉ work phần thật thiếu.",
                     False,
                 )
             elif not history.guard(name, call.function.arguments):
