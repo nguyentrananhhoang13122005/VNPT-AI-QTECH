@@ -46,10 +46,12 @@ Ghi ngay quy tắc chính vào note sau khi đọc tài liệu để không mở
 Trong GUI, mọi thao tác ứng dụng chỉ qua desktop; không dùng work để đọc token, gọi HTTP, điều khiển app hay tệp ẩn.
 Không ghi báo cáo cho mục chưa thao tác hoặc chưa xác nhận; kiểm tra hết các trang danh sách.
 Mỗi mục: mở, kiểm tra căn cứ, quyết định, xác nhận, ghi note kết quả rồi xử lý mục kế tiếp; không khảo sát lại mục đã xong.
+Dùng fill cho các ô văn bản đã thấy tọa độ thay vì click rồi type riêng từng ô; kiểm tra ảnh kết quả.
+Cập nhật báo cáo đầu ra bằng work ngay sau mỗi mục đã xác nhận (hoặc tối thiểu mỗi 2 mục), không đợi đến cuối.
 Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu.
-Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong.
+Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong. Có thể dùng Ctrl+F tìm mã mục để tới nhanh thay vì cuộn nhiều lần.
 Nếu hộp xác nhận hoặc trang không đổi, đọc kỹ ảnh để chọn đúng nút/lý do; không lặp chuỗi mở rồi quay lại.
-Khi xong ghi báo cáo bằng work, kiểm tra đầu ra rồi finish."""
+Khi xong hoặc sắp hết giờ, ghi báo cáo các mục đã xác nhận bằng work, kiểm tra đầu ra rồi finish; không để trống báo cáo."""
 
 FILES = """
 Đọc nguồn theo nhóm, dùng gallery cho nhiều ảnh. Dùng work đối chiếu khóa ghép, dòng trùng, mốc thời gian và tổng.
@@ -263,7 +265,7 @@ class History:
             if estimate <= 5 or remaining < 60:
                 return (
                     info
-                    + " Xử lý nốt mục còn lại bằng desktop, ghi note ngay; chỉ ghi báo cáo từ mục đã thao tác và xác nhận, không đoán mục chưa làm."
+                    + " Xử lý nốt mục còn lại bằng desktop, ghi note ngay; ghi báo cáo từ các mục đã thao tác và xác nhận, không đoán mục chưa làm; gọi finish."
                 )
             if estimate <= 12 or remaining < 120:
                 return (

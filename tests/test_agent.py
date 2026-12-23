@@ -18,6 +18,7 @@ from harness.context import History, model_messages, route
 from harness.tools import (
     VERIFY,
     Desktop,
+    Fill,
     Tools,
     View,
     expected_files,
@@ -149,6 +150,19 @@ def test_http_gui_payloads():
     with pytest.raises(ValueError):
         gui_command("http_gui", Desktop(action="key", key="ctrl+shift+c"))
     assert "Next" in gui_command("x11", Desktop(action="key", key="next"))
+    filled = payload(
+        Fill(fields=[{"x": 1, "y": 2, "text": "A"}, {"x": 3, "y": 4, "text": "B"}])
+    )
+    assert filled == [
+        {"type": "click", "x": 1, "y": 2},
+        {"type": "key", "keys": ["ctrl", "a"]},
+        {"type": "type", "text": "A"},
+        {"type": "click", "x": 3, "y": 4},
+        {"type": "key", "keys": ["ctrl", "a"]},
+        {"type": "type", "text": "B"},
+    ]
+    with pytest.raises(ValueError):
+        gui_command("files", Fill(fields=[{"x": 1, "y": 2, "text": "A"}]))
 
 
 def test_desktop_guard_breaks_click_loops():

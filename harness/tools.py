@@ -92,13 +92,13 @@ class FieldEntry(Input):
 
 
 class Fill(Input):
-    """Điền các ô văn bản nhìn rõ trên ảnh X11. Mỗi ô gồm x,y ở giữa ô và text. Tự click, Ctrl+A, nhập, chụp kết quả cả nhóm. Chưa nhấn lưu."""
+    """Điền các ô văn bản nhìn rõ trên ảnh desktop. Mỗi ô gồm x,y ở giữa ô và text. Tự click, Ctrl+A, nhập, chụp kết quả cả nhóm. Chưa nhấn lưu."""
 
     fields: list[FieldEntry] = Field(min_length=1, max_length=5)
 
 
 class Desktop(Input):
-    """Chụp ảnh hoặc thao tác trên desktop nhiệm vụ rồi nhận ảnh mới. Dùng pixel gốc. click, double_click cần x,y; drag cần x,y,end_x,end_y. key ví dụ Tab, Return, End, Next, Page_Up, ctrl+a. scroll dùng amount từ -10 đến 10 (dương xuống), x,y tùy chọn mặc định giữa ảnh. wait dùng amount 1..10 giây. Chụp screenshot trước khi thao tác và sau khi lưu."""
+    """Chụp ảnh hoặc thao tác trên desktop nhiệm vụ; mỗi thao tác tự trả ảnh mới nên không cần gọi screenshot ngay trước/sau mỗi click. Dùng pixel gốc. click, double_click cần x,y; drag cần x,y,end_x,end_y. key ví dụ Tab, Return, End, Next, Page_Up, ctrl+a. scroll dùng amount từ -10 đến 10 (dương xuống), x,y tùy chọn mặc định giữa ảnh. wait dùng amount 1..10 giây. Gọi screenshot riêng khi cần xác nhận trạng thái sau khi lưu."""
 
     action: Literal[
         "screenshot", "click", "double_click", "type", "key", "scroll", "wait", "drag"
@@ -137,7 +137,6 @@ def schemas(mode):
         specs["pages"] = Pages
     if mode in ("x11", "http_gui"):
         specs["desktop"] = Desktop
-    if mode == "x11":
         specs["fill"] = Fill
     if mode in ("files", "web"):
         specs["gallery"] = Gallery
@@ -159,12 +158,23 @@ def schemas(mode):
 
 def gui_command(mode, action):
     if isinstance(action, Fill):
-        if mode != "x11":
-            raise ValueError("Điền nhóm chỉ dùng trong X11")
-        commands = []
+        if mode not in ("x11", "http_gui"):
+            raise ValueError("Điền nhóm chỉ dùng trong GUI")
         for item in action.fields:
             if re.search(r"[\x00-\x1f]", item.text):
                 raise ValueError("Chỉ điền văn bản một dòng")
+        if mode == "http_gui":
+            acts = []
+            for item in action.fields:
+                for op in (
+                    Desktop(action="click", x=item.x, y=item.y),
+                    Desktop(action="key", key="ctrl+a"),
+                    Desktop(action="type", text=item.text),
+                ):
+                    acts.append(http_gui_action(op))
+            return shlex.join(["python3", "-I", "-c", HTTP_GUI, json.dumps(acts)])
+        commands = []
+        for item in action.fields:
             for op in (
                 Desktop(action="click", x=item.x, y=item.y),
                 Desktop(action="key", key="ctrl+a"),
@@ -347,12 +357,15 @@ token=pathlib.Path('/app/.gui_token').read_text().strip()
 def request(path, data=None):
     req=urllib.request.Request(url+path,data=data,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
     return opener.open(req, timeout=10).read(4_500_001)
-act=json.loads(sys.argv[1])
+acts=json.loads(sys.argv[1])
+acts=acts if isinstance(acts,list) else [acts]
 try:
-    if act['type'] == 'wait':
-        time.sleep(max(1, min(10, int(act['seconds']))))
-    elif act['type'] != 'screenshot':
-        request('action',json.dumps(act).encode())
+    for act in acts:
+        if act['type'] == 'wait':
+            time.sleep(max(1, min(10, int(act['seconds']))))
+        elif act['type'] != 'screenshot':
+            request('action',json.dumps(act).encode())
+            time.sleep(0.08)
     time.sleep(0.4)
     print(base64.b64encode(request('screenshot')).decode())
 except urllib.error.HTTPError as e:
