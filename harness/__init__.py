@@ -1,3 +1,3 @@
 """QTECH agent for VNPT Track 2."""
 
-VERSION = "0.4.31"
+VERSION = "0.4.32"

@@ -135,16 +135,6 @@ class History:
         self.pages_urls = {}
         self.work_pdfs = {}
         self.fallback = ""
-        self.needs_write = bool(
-            re.search(
-                r"trên (trang quản trị|phần mềm|ứng dụng)", instruction, re.IGNORECASE
-            )
-            and re.search(
-                r"cập nhật|lập phiếu|duyệt|từ chối|tạo|xóa|sửa|điều chỉnh",
-                instruction,
-                re.IGNORECASE,
-            )
-        )
         self.block_message = ""
         self.desktop_recent = deque(maxlen=10)
         self.repeated = False

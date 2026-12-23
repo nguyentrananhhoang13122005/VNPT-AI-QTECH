@@ -181,15 +181,6 @@ def test_desktop_guard_breaks_click_loops():
         assert h.guard("desktop", scroll)
 
 
-def test_needs_write_detects_admin_update():
-    assert History(
-        "Hãy cập nhật giá trên trang quản trị tại http://shop.local", "web"
-    ).needs_write
-    assert not History(
-        "Hãy đọc báo cáo và ghi kết quả vào /app/output/answer.json", "web"
-    ).needs_write
-
-
 def test_pages_guard_limits_same_url():
     h = History("đề", "web")
     raw = json.dumps({"urls": ["http://shop.local:8080/erp?m=ton-kho"]})
