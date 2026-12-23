@@ -494,12 +494,11 @@ def parse_output(res, image=False):
             {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}}
         ]
         if notes:
-            content.insert(
-                0,
+            content.append(
                 {
                     "type": "text",
                     "text": "Phản hồi thao tác GUI: " + " | ".join(notes)[-400:],
-                },
+                }
             )
         return content, True
     return bounded(stdout + "\n" + (res.stderr or "")).strip() or "exit 0", True
