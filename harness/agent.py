@@ -412,7 +412,7 @@ async def solve(client, models, instruction, environment, trace, deadline):
             elif (
                 history.mode == "web"
                 and history.needs_write
-                and step >= 50
+                and step >= 35
                 and not getattr(tools, "write_attempts", 0)
                 and (
                     name in ("work", "view", "gallery", "pages")
