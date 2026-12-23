@@ -38,7 +38,10 @@ Mã 302/303 có thể là thành công. Kiểm tra trước khi làm tiếp. L�
 GUI = """
 Chỉ dùng desktop trên màn hình được cấp. Lấy screenshot đầu tiên. Đọc ảnh mới sau mỗi thao tác.
 Tài liệu đang mở đọc trực tiếp bằng screenshot và scroll; không gọi URL bằng work/view/pdf, không đọc token hay tệp ẩn.
-Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu."""
+Trước khi lưu, soát lại từng trường và đơn vị. Chụp riêng sau khi lưu, đọc thông báo và kiểm tra giá trị đã lưu.
+Với danh sách nhiều mục: lọc đúng phạm vi, ghi note ID đã xử lý ngay; mỗi mục chỉ xử lý một lần và bỏ qua mục đã xong.
+Nếu hộp xác nhận hoặc trang không đổi, đọc kỹ ảnh để chọn đúng nút/lý do; không lặp chuỗi mở rồi quay lại.
+Khi xong ghi báo cáo bằng work, kiểm tra đầu ra rồi finish."""
 
 FILES = """
 Đọc nguồn theo nhóm, dùng gallery cho nhiều ảnh. Dùng work đối chiếu khóa ghép, dòng trùng, mốc thời gian và tổng.
