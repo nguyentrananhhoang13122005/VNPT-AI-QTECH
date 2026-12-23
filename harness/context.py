@@ -114,7 +114,7 @@ class History:
         self.notes = ""
         self.reference = ""
         self.compact = False
-        self.limit = {"web": 96, "files": 72}.get(mode, 90)
+        self.limit = {"web": 96, "files": 72}.get(mode, 110)
         self.status = ""
         self.recent = deque(maxlen=8)
         self.repeated = False
