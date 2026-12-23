@@ -413,6 +413,18 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 )
             if isinstance(result, str):
                 result = redact(result, trace.key)
+            if (
+                name == "work"
+                and history.mode == "web"
+                and step >= 35
+                and not getattr(tools, "write_attempts", 0)
+                and isinstance(result, str)
+            ):
+                result = (
+                    "NHẮC: chưa có thao tác ghi. Nếu đề yêu cầu cập nhật ứng dụng, "
+                    "hãy bắt đầu ghi các mục đã chắc chắn bằng web ngay; chỉ work phần còn thiếu.\n"
+                    + result
+                )
             if name == "finish" and ok:
                 verdict = await review_finish(
                     client, models, history, tools, trace, deadline
