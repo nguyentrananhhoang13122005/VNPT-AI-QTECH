@@ -160,7 +160,9 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                 raise
         except (TimeoutError, APIConnectionError) as e:
             reason = type(e).__name__
-            if attempt >= 2 or deadline - time.monotonic() < 12 + delay:
+            if deadline - time.monotonic() < 12 + delay:
+                return None
+            if attempt >= 2:
                 raise
         trace.stats["retries"] += 1
         counts = trace.stats.setdefault("retry_reasons", {})
