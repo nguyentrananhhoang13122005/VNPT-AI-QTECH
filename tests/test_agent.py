@@ -167,6 +167,27 @@ def test_desktop_guard_breaks_click_loops():
         assert h.guard("desktop", scroll)
 
 
+def test_web_get_guard_blocks_unchanged_repeats():
+    h = History("đề", "web")
+    read = json.dumps(
+        {"url": "http://shop.local:8080/api/v1/products?supplier=NCC-347"}
+    )
+    assert h.guard("web", read)
+    assert h.guard("web", read)
+    assert not h.guard("web", read)
+    assert "GET" in h.block_message
+    assert h.guard(
+        "web",
+        json.dumps(
+            {
+                "url": "http://shop.local:8080/api/v1/products/SP1/price",
+                "method": "POST",
+            }
+        ),
+    )
+    assert h.guard("web", read)
+
+
 def test_history():
     h = History("đề", "files")
     h_web = History("đề", "web")

@@ -339,7 +339,8 @@ async def solve(client, models, instruction, environment, trace, deadline):
             elif not history.guard(name, call.function.arguments):
                 trace.stats["repeat_blocks"] += 1
                 result, ok = (
-                    "Lặp lại thao tác y hệt nhiều lần. Xem lại màn hình/kết quả hiện tại rồi đổi cách làm hoặc dùng dữ liệu đã có.",
+                    history.block_message
+                    or "Lặp lại thao tác y hệt nhiều lần. Xem lại màn hình/kết quả hiện tại rồi đổi cách làm hoặc dùng dữ liệu đã có.",
                     False,
                 )
             else:
