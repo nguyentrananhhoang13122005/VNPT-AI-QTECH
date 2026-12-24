@@ -305,7 +305,6 @@ def test_solve(tmp_path):
                         response(2, "work", '{"source":"test not-a-real-key"}'),
                         response(3, "work", '{"source":"print(1)"}'),
                         response(4, "finish", '{"evidence":"verified"}'),
-                        response(5, "verdict", '{"ok":true,"problems":[]}'),
                     ]
                 )
             )
@@ -322,18 +321,16 @@ def test_solve(tmp_path):
         )
     )
     assert state == "finished" and trace.stats["finish_rejections"] == 1
-    assert trace.stats["critic_calls"] == 1 and trace.stats["critic_rounds"] == 1
-    assert trace.stats["critic_rejects"] == 0 and trace.stats["critic_errors"] == 0
     assert (
-        ctx.n_input_tokens == 50
-        and ctx.n_output_tokens == 25
-        and ctx.n_cache_tokens == 10
+        ctx.n_input_tokens == 40
+        and ctx.n_output_tokens == 20
+        and ctx.n_cache_tokens == 8
     )
-    assert ctx.model_usage["v-swift"].n_input_tokens == 50
+    assert ctx.model_usage["v-swift"].n_input_tokens == 40
     raw = (tmp_path / "trajectory.json").read_text(encoding="utf8")
     assert "not-a-real-key" not in raw
     steps = Trajectory.model_validate_json(raw).steps
-    assert len(steps) == 6 and steps[-1].extra["kind"] == "critic"
+    assert len(steps) == 5
     assert env.exec.await_count == 3
 
 

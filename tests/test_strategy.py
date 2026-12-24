@@ -201,7 +201,6 @@ def test_repair_after_checkpoint_and_verify_again(tmp_path):
         side_effect=[
             response(1, "work", {"source": "save_json('/app/output/demo.json',{})"}),
             response(2, "finish", {"evidence": "read back result"}),
-            response(3, "verdict", {"ok": True, "problems": []}),
         ]
     )
     client = NS(chat=NS(completions=NS(create=create)))
@@ -211,11 +210,9 @@ def test_repair_after_checkpoint_and_verify_again(tmp_path):
     assert state == "finished" and trace.stats["checks"] == 1
     first = create.await_args_list[0].kwargs["messages"]
     assert "missing_demo" in first[-1]["content"]
-    assert trace.stats["critic_calls"] == 1 and trace.stats["critic_rounds"] == 1
-    assert env.exec.await_count == 4
+    assert env.exec.await_count == 3
     commands = [call.kwargs["command"] for call in env.exec.await_args_list]
     assert commands[2] == commands[0]
-    assert "pathlib" in commands[3]
 
 
 def test_score_diagnostics_never_estimate_ungraded_accuracy():

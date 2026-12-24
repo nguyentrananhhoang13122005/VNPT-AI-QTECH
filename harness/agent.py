@@ -1,7 +1,6 @@
 """Harbor entry point. Each trial owns its client, tool state and logs."""
 
 import asyncio
-import hashlib
 import json
 import os
 import random
@@ -10,12 +9,11 @@ from email.utils import parsedate_to_datetime
 
 from harbor.agents.base import AgentCapabilities, BaseAgent
 from harbor.agents.terminus_2.terminus_2 import Terminus2
-from openai import APIConnectionError, APIError, APIStatusError
+from openai import APIConnectionError, APIStatusError
 
 from . import VERSION
 from .context import TOKEN_LIMIT, History, model_messages, route
 from .gateway import client_for, redact
-from .review import CRITIC_SYSTEM, VERDICT_SCHEMA, critic_model, parse_verdict
 from .tools import Tools, bounded
 from .trajectory import Trace
 from .workspace import input_roots
@@ -23,10 +21,6 @@ from .workspace import input_roots
 
 class IncompleteTrial(RuntimeError):
     """The loop stopped before a successful finish."""
-
-
-CRITIC_MIN_REMAINING = 70
-CRITIC_REPAIR_RESERVE = 55
 
 
 def rate_limit_delay(headers, attempt):
@@ -178,109 +172,6 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
     return None
 
 
-def review_state(history, tools, summary):
-    page = getattr(tools, "last_page", "") or ""
-    image = getattr(tools, "latest_image", None)
-    image_url = image[0]["image_url"]["url"] if image else ""
-    if history.mode != "web":
-        page = ""
-    if history.mode not in ("x11", "http_gui"):
-        image_url = ""
-    return hashlib.sha256(f"{summary}\x00{page}\x00{image_url}".encode()).hexdigest()
-
-
-async def review_finish(client, models, history, tools, trace, deadline):
-    """Fresh-context critic for a structurally valid finish; fail-open."""
-    remaining = deadline - time.monotonic()
-    if remaining < CRITIC_MIN_REMAINING:
-        return None
-    capped = trace.stats.get("critic_rounds", 0) >= 2
-    last_rejection = getattr(tools, "last_critic_rejection", None)
-    if capped and last_rejection is None:
-        return None
-    budget = int(remaining - CRITIC_REPAIR_RESERVE - 1)
-    if budget < 4:
-        return None
-    try:
-        summary = await tools.summarize(max(2, min(8, budget - 2)))
-    except (OSError, RuntimeError, StopIteration, TypeError, ValueError):
-        summary = ""
-    state = review_state(history, tools, summary)
-    if capped and last_rejection is not None and state == last_rejection.get("state"):
-        return {
-            "ok": False,
-            "problems": list(last_rejection.get("problems") or []),
-            "evidence": last_rejection.get("evidence") or "",
-        }
-    remaining = deadline - time.monotonic()
-    parts = [
-        redact(history.instruction, trace.key),
-        "\nTrạng thái công cụ:\n" + redact(tools.status(), trace.key),
-        "\nTóm tắt đầu ra thực tế (tất định):\n" + redact(summary, trace.key),
-    ]
-    if history.mode == "web" and tools.last_page:
-        parts.append("\nTrang GET gần nhất:\n" + redact(tools.last_page, trace.key))
-    if tools.evidence:
-        parts.append(
-            "\nBằng chứng người làm bài khai báo (chỉ là lời khai):\n"
-            + redact(tools.evidence, trace.key)
-        )
-    text = "\n".join(parts).strip()
-    image = tools.latest_image if history.mode in ("x11", "http_gui") else None
-    content = [{"type": "text", "text": text}, *image[:1]] if image else text
-    messages = [
-        {"role": "system", "content": CRITIC_SYSTEM},
-        {"role": "user", "content": content},
-    ]
-    model = critic_model(models, bool(image))
-    limit = min(30, int(remaining - CRITIC_REPAIR_RESERVE - 1))
-    if limit < 2:
-        return None
-    trace.stats["critic_rounds"] += 1
-    try:
-        async with asyncio.timeout(limit + 1):
-            res = await client.chat.completions.create(
-                model=model,
-                messages=messages,
-                tools=[VERDICT_SCHEMA],
-                tool_choice="required",
-                parallel_tool_calls=False,
-                temperature=0,
-                top_p=0.8,
-                max_tokens=1400,
-                stream=False,
-                timeout=limit,
-            )
-        trace.record(res, model, kind="critic")
-        trace.stats["critic_calls"] += 1
-        choice = res.choices[0] if getattr(res, "choices", None) else None
-        verdict = parse_verdict(choice)
-    except (
-        APIError,
-        AttributeError,
-        OSError,
-        RuntimeError,
-        StopIteration,
-        TimeoutError,
-        TypeError,
-        ValueError,
-    ):
-        trace.stats["critic_errors"] += 1
-        return None
-    if verdict is None:
-        trace.stats["critic_errors"] += 1
-        return None
-    if verdict["ok"]:
-        tools.last_critic_rejection = None
-    else:
-        tools.last_critic_rejection = {
-            "state": state,
-            "problems": verdict["problems"],
-            "evidence": verdict["evidence"],
-        }
-    return verdict
-
-
 async def solve(client, models, instruction, environment, trace, deadline):
     history = History(instruction, route(instruction))
     tools = Tools(environment, history)
@@ -386,19 +277,7 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 )
             if isinstance(result, str):
                 result = redact(result, trace.key)
-            if name == "finish" and ok:
-                verdict = await review_finish(
-                    client, models, history, tools, trace, deadline
-                )
-                if verdict is not None and not verdict["ok"]:
-                    trace.stats["critic_rejects"] += 1
-                    detail = "; ".join(verdict["problems"][:4])
-                    result = redact(
-                        "Kiểm tra độc lập chưa đạt: "
-                        + (detail or "Chưa đủ căn cứ xác minh."),
-                        trace.key,
-                    )
-                    ok = False
+
             if len(calls) == 1:
                 history.observe(
                     name, group[0]["tool_calls"][0]["function"]["arguments"], result, ok

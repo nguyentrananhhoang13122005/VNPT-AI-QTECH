@@ -17,7 +17,6 @@ from .contracts import (
     VERIFY,
     constraints,
     expected_files,
-    inspect_args,
     verifier_args,
 )
 from .workspace import INSTALL_EXCEL, allowed_path, roots_for, web_command, work_command
@@ -531,7 +530,6 @@ class Tools:
         self.latest_image = None
         self.last_page = ""
         self.evidence = ""
-        self.last_critic_rejection = None
 
     def status(self):
         """Short facts that survive history eviction. They never authorize finish."""
@@ -585,30 +583,6 @@ class Tools:
                 "Đủ cấu trúc tệp. Vẫn phải kiểm tra số liệu và trạng thái cuối theo đề."
             )
         return "Đầu ra cần sửa trước khi finish: " + bounded(output, 850)
-
-    async def summarize(self, seconds):
-        """Bounded deterministic preview of declared outputs for the independent critic."""
-        if not self.paths:
-            return self.status()
-        cmd = shlex.join(inspect_args(self.paths))
-        timeout = max(1, int(seconds) - 1)
-        try:
-            async with asyncio.timeout(seconds):
-                result = await self.env.exec(
-                    command=shlex.join(["bash", "-o", "pipefail", "-c", cmd]),
-                    cwd="/app",
-                    timeout_sec=timeout,
-                )
-        except TimeoutError:
-            return "Chưa xem được tệp đầu ra trong thời gian dự kiến."
-        except RuntimeError as exc:
-            if "command timed out" not in str(exc).lower():
-                raise
-            return "Chưa xem được tệp đầu ra trong thời gian dự kiến."
-        output, ok = parse_output(result)
-        if ok:
-            return bounded(output, 5500)
-        return "Không xem được đầu ra: " + bounded(output, 500)
 
     async def run(self, name, raw, seconds):
         if name not in self.specs:
