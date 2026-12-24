@@ -199,16 +199,6 @@ def test_work_blocks_open_on_pdf():
     assert "pdf(path)" in h.block_message
 
 
-def test_work_pdf_guard_limits_repeats():
-    h = History("đề", "web")
-    for i in range(4):
-        src = json.dumps({"source": f"print(pdf('/app/files/a.pdf')[:{i + 1}])"})
-        assert h.guard("work", src)
-    blocked = json.dumps({"source": "print(pdf('/app/files/a.pdf')[:9])"})
-    assert not h.guard("work", blocked)
-    assert "PDF" in h.block_message
-
-
 def test_web_get_guard_blocks_unchanged_repeats():
     h = History("đề", "web")
     read = json.dumps(

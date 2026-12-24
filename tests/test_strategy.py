@@ -261,14 +261,3 @@ def test_write_keeps_readback_and_outcome_separate():
     assert "HTTP 200" in tools.status() and "private" not in tools.status()
     assert tools.pending_web is None
     assert env.exec.await_count == 3
-
-
-def test_new_plan_is_bounded():
-    h = History(URL, "web")
-    signals = []
-    for i in range(9):
-        h.observe("work", "{}", "same", True)
-        if h.replan:
-            signals.append(i)
-        h.groups.append([])
-    assert signals == [1, 6]

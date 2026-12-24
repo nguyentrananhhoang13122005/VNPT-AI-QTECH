@@ -67,8 +67,6 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
     if history.fallback and not recent_image(history):
         model = history.fallback
         think = False
-    if history.replan and model.endswith("/v-pro"):
-        think = True
     for attempt in range(5):
         delay = 2**attempt
         remaining = deadline - time.monotonic()

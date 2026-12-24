@@ -133,13 +133,10 @@ class History:
         self.recent = deque(maxlen=8)
         self.web_gets = {}
         self.pages_urls = {}
-        self.work_pdfs = {}
         self.fallback = ""
         self.block_message = ""
         self.desktop_recent = deque(maxlen=10)
         self.repeated = False
-        self.replan = False
-        self.last_replan = -5
         self.reminder = ""
         self._block_key = None
         self._block_count = 0
@@ -177,15 +174,6 @@ class History:
                     "nội dung/note đã đọc trước đó."
                 )
                 return False
-            for pdf_path in set(re.findall(r"pdf\(\s*['\"]([^'\"]+)", source)):
-                self.work_pdfs[pdf_path] = self.work_pdfs.get(pdf_path, 0) + 1
-                if self.work_pdfs[pdf_path] > 4:
-                    self.repeat_blocks += 1
-                    self.block_message = (
-                        "Đã đọc PDF này nhiều lần. Dùng text/quy tắc đã ghi trong note "
-                        "hoặc tệp đã lưu; không gọi pdf lại."
-                    )
-                    return False
         if name == "web" and isinstance(args, dict):
             if args.get("method", "GET") != "GET":
                 self.web_gets.clear()
@@ -259,9 +247,6 @@ class History:
             and args.get("method", "GET") != "GET"
         ):
             self.recent.clear()
-        self.replan = self.repeated and len(self.groups) - self.last_replan >= 5
-        if self.replan:
-            self.last_replan = len(self.groups)
         self.reminder = ""
         if self.repeated:
             self.reminder = (
