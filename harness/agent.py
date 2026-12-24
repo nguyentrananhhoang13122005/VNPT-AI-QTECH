@@ -133,7 +133,7 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                     if (
                         history.mode == "web"
                         and not history.fallback
-                        and getattr(tools, "write_attempts", 0) > 0
+                        and (getattr(tools, "write_attempts", 0) > 0 or remaining < 420)
                         and not recent_image(history)
                     ):
                         alt = fallback_model(models, model)
