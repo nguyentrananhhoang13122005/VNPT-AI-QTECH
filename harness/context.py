@@ -248,7 +248,6 @@ class History:
             or (
                 name == "work"
                 and isinstance(args, dict)
-                and "/app/output" in str(args.get("source", ""))
                 and bool(
                     re.search(r"\bsave(?:_json)?\s*\(", str(args.get("source", "")))
                 )
@@ -268,13 +267,11 @@ class History:
         if (
             not self.reminder
             and self.mode in ("web", "files")
-            and self.read_streak >= 10
-            and self.read_streak % 6 == 0
+            and self.read_streak in (12, 24, 40, 60, 85, 110)
         ):
             self.reminder = (
-                "Đã đọc nhiều bước mà chưa ghi thay đổi/đầu ra. Chọn ngay các mục đã đủ "
-                "căn cứ từ dữ liệu đã có và thực hiện ghi trước; không đọc lại toàn bộ "
-                "danh sách hay tệp đã xem. Ghi xong mục nào kiểm tra mục đó."
+                "Đã đọc nhiều bước mà chưa ghi. Dừng khảo sát thêm nếu đã đủ dữ liệu; "
+                "dùng kết quả đã lưu để thực hiện ghi hoặc tạo đầu ra cần thiết ngay, rồi kiểm tra."
             )
 
     def budget(self, remaining, used):
