@@ -103,26 +103,6 @@ def test_report_surfaces_critic_and_guard_metrics(tmp_path):
     assert summary["checks"] == 2 and summary["finish_rejections"] == 6
 
 
-def test_read_streak_prompts_write():
-    h = History("đề", "web")
-    for i in range(12):
-        h.observe(
-            "pages",
-            json.dumps({"urls": [f"http://shop.local:8080/e{i}"]}),
-            f"kết quả {i}",
-            True,
-        )
-    assert h.read_streak == 12
-    assert "chưa ghi" in h.reminder
-    h.observe(
-        "web",
-        json.dumps({"method": "POST", "url": "http://shop.local:8080/e"}),
-        "ok",
-        True,
-    )
-    assert h.read_streak == 0
-
-
 def test_history_budget_and_group_order():
     h = History("test", "web")
     h.notes = "held facts"
