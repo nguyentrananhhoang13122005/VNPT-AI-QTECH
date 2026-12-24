@@ -133,7 +133,6 @@ async def completion(client, models, history, tools, trace, deadline, step, fail
                     if (
                         history.mode == "web"
                         and not history.fallback
-                        and remaining < 300
                         and getattr(tools, "write_attempts", 0) > 0
                         and not recent_image(history)
                     ):
