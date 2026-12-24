@@ -178,6 +178,15 @@ def test_desktop_guard_blocks_identical_repeats():
     assert not h.guard("desktop", back)
 
 
+def test_pages_guard_limits_same_url():
+    h = History("đề", "web")
+    raw = json.dumps({"urls": ["http://shop.local:8080/erp?m=ton-kho"]})
+    assert h.guard("pages", raw)
+    assert h.guard("pages", raw)
+    assert not h.guard("pages", raw)
+    assert "ton-kho" in h.block_message
+
+
 def test_work_blocks_open_on_pdf():
     h = History("đề", "web")
     raw = json.dumps(
@@ -185,6 +194,27 @@ def test_work_blocks_open_on_pdf():
     )
     assert not h.guard("work", raw)
     assert "pdf(path)" in h.block_message
+
+
+def test_web_get_guard_blocks_unchanged_repeats():
+    h = History("đề", "web")
+    read = json.dumps(
+        {"url": "http://shop.local:8080/api/v1/products?supplier=NCC-347"}
+    )
+    assert h.guard("web", read)
+    assert h.guard("web", read)
+    assert not h.guard("web", read)
+    assert "GET" in h.block_message
+    assert h.guard(
+        "web",
+        json.dumps(
+            {
+                "url": "http://shop.local:8080/api/v1/products/SP1/price",
+                "method": "POST",
+            }
+        ),
+    )
+    assert h.guard("web", read)
 
 
 def test_history():

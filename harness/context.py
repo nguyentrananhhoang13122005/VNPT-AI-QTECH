@@ -131,6 +131,8 @@ class History:
         self.limit = {"web": 150, "files": 72}.get(mode, 150)
         self.status = ""
         self.recent = deque(maxlen=8)
+        self.web_gets = {}
+        self.pages_urls = {}
         self.fallback = ""
         self.block_message = ""
         self.repeated = False
@@ -152,6 +154,16 @@ class History:
         ):
             args = {"urls": sorted({str(url) for url in args["urls"]})}
         self.block_message = ""
+        if name == "pages" and isinstance(args, dict):
+            for url in args.get("urls", []):
+                self.pages_urls[url] = self.pages_urls.get(url, 0) + 1
+                if self.pages_urls[url] > 2:
+                    self.repeat_blocks += 1
+                    self.block_message = (
+                        f"Đã tải trang {url} nhiều lần. Dùng tệp HTML đã lưu hoặc "
+                        "dữ liệu đã đọc; chỉ tải lại sau khi nội dung thay đổi."
+                    )
+                    return False
         if name == "work" and isinstance(args, dict):
             source = str(args.get("source", ""))
             if re.search(r"open\(\s*['\"][^'\"]+\.pdf['\"]", source):
@@ -161,6 +173,21 @@ class History:
                     "nội dung/note đã đọc trước đó."
                 )
                 return False
+        if name == "web" and isinstance(args, dict):
+            if args.get("method", "GET") != "GET":
+                self.web_gets.clear()
+            else:
+                url = str(args.get("url", ""))
+                self.web_gets[url] = self.web_gets.get(url, 0) + 1
+                if self.web_gets[url] > 2:
+                    self.repeat_blocks += 1
+                    self.block_message = (
+                        "Đã GET URL này nhiều lần khi dữ liệu chưa đổi. "
+                        "Dùng tệp/kết quả đã lưu hoặc dữ liệu đã đọc; "
+                        "chỉ GET lại sau khi ghi thay đổi."
+                    )
+                    return False
+                return True
         if name == "fill" or (
             name == "web"
             and isinstance(args, dict)
