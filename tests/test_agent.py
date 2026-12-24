@@ -331,7 +331,7 @@ def test_solve(tmp_path):
     assert "not-a-real-key" not in raw
     steps = Trajectory.model_validate_json(raw).steps
     assert len(steps) == 5
-    assert env.exec.await_count == 3
+    assert env.exec.await_count == 2
 
 
 def test_view_guard_limits_pdf():
