@@ -131,7 +131,6 @@ class History:
         self.limit = {"web": 150, "files": 72}.get(mode, 150)
         self.status = ""
         self.recent = deque(maxlen=8)
-        self.web_gets = {}
         self.fallback = ""
         self.block_message = ""
         self.desktop_recent = deque(maxlen=10)
@@ -163,21 +162,6 @@ class History:
                     "nội dung/note đã đọc trước đó."
                 )
                 return False
-        if name == "web" and isinstance(args, dict):
-            if args.get("method", "GET") != "GET":
-                self.web_gets.clear()
-            else:
-                url = str(args.get("url", ""))
-                self.web_gets[url] = self.web_gets.get(url, 0) + 1
-                if self.web_gets[url] > 2:
-                    self.repeat_blocks += 1
-                    self.block_message = (
-                        "Đã GET URL này nhiều lần khi dữ liệu chưa đổi. "
-                        "Dùng tệp/kết quả đã lưu hoặc dữ liệu đã đọc; "
-                        "chỉ GET lại sau khi ghi thay đổi."
-                    )
-                    return False
-                return True
         if name == "desktop":
             args = args if isinstance(args, dict) else {}
             action = args.get("action")
