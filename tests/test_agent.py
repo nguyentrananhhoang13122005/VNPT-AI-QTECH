@@ -187,6 +187,22 @@ def test_pages_guard_limits_same_url():
     assert "ton-kho" in h.block_message
 
 
+def test_work_read_guard_limits_repeated_file_reads():
+    h = History("đề", "web")
+    raw = json.dumps({"source": "print(load_json('/tmp/qtech/plan.json'))"})
+    assert h.guard("work", raw)
+    assert h.guard("work", raw)
+    assert not h.guard("work", raw)
+    assert "plan.json" in h.block_message
+    saved = json.dumps(
+        {
+            "source": "save_json('/tmp/qtech/plan.json', {}); print(load_json('/tmp/qtech/plan.json'))"
+        }
+    )
+    assert h.guard("work", saved)
+    assert h.guard("work", raw)
+
+
 def test_work_blocks_open_on_pdf():
     h = History("đề", "web")
     raw = json.dumps(
