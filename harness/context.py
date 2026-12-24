@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import re
 from collections import deque
 from urllib.parse import urlsplit
 
@@ -164,15 +163,6 @@ class History:
                         "dữ liệu đã đọc; chỉ tải lại sau khi nội dung thay đổi."
                     )
                     return False
-        if name == "work" and isinstance(args, dict):
-            source = str(args.get("source", ""))
-            if re.search(r"open\(\s*['\"][^'\"]+\.pdf['\"]", source):
-                self.repeat_blocks += 1
-                self.block_message = (
-                    "Không mở PDF bằng open(). Hãy gọi pdf(path) hoặc dùng "
-                    "nội dung/note đã đọc trước đó."
-                )
-                return False
         if name == "web" and isinstance(args, dict):
             if args.get("method", "GET") != "GET":
                 self.web_gets.clear()
