@@ -165,20 +165,17 @@ def test_http_gui_payloads():
         gui_command("files", Fill(fields=[{"x": 1, "y": 2, "text": "A"}]))
 
 
-def test_desktop_guard_breaks_click_loops():
+def test_desktop_guard_blocks_identical_repeats():
     h = History("d?", "http_gui")
     click = json.dumps({"action": "click", "x": 275, "y": 439})
     back = json.dumps({"action": "key", "key": "alt+Left"})
-    zoom = json.dumps({"action": "key", "key": "ctrl+-"})
-    scroll = json.dumps({"action": "scroll", "amount": 5})
-    for _ in range(3):
-        assert h.guard("desktop", click)
-        assert h.guard("desktop", back)
+    assert h.guard("desktop", click)
+    assert h.guard("desktop", click)
     assert not h.guard("desktop", click)
     assert h.repeat_blocks == 1
-    for _ in range(5):
-        assert h.guard("desktop", zoom)
-        assert h.guard("desktop", scroll)
+    assert h.guard("desktop", back)
+    assert h.guard("desktop", back)
+    assert not h.guard("desktop", back)
 
 
 def test_work_blocks_open_on_pdf():

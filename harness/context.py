@@ -133,7 +133,6 @@ class History:
         self.recent = deque(maxlen=8)
         self.fallback = ""
         self.block_message = ""
-        self.desktop_recent = deque(maxlen=10)
         self.repeated = False
         self.reminder = ""
         self._block_key = None
@@ -162,23 +161,7 @@ class History:
                     "nội dung/note đã đọc trước đó."
                 )
                 return False
-        if name == "desktop":
-            args = args if isinstance(args, dict) else {}
-            action = args.get("action")
-            is_key = action == "key"
-            key = str(args.get("key", "")).lower()
-            zoom = is_key and key in ("ctrl+-", "ctrl+=", "ctrl++", "ctrl+0")
-            repeatable = action in ("scroll", "screenshot", "wait", "type") or zoom
-            if not repeatable:
-                encoded = json.dumps(args, sort_keys=True, ensure_ascii=False)
-                if self.desktop_recent.count(encoded) >= 3:
-                    self.repeat_blocks += 1
-                    return False
-                self.desktop_recent.append(encoded)
-            self._block_key = None
-            self._block_count = 0
-            return True
-        if name in ("desktop", "fill") or (
+        if name == "fill" or (
             name == "web"
             and isinstance(args, dict)
             and args.get("method", "GET") != "GET"
