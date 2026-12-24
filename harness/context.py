@@ -132,7 +132,6 @@ class History:
         self.status = ""
         self.recent = deque(maxlen=8)
         self.web_gets = {}
-        self.pages_urls = {}
         self.fallback = ""
         self.block_message = ""
         self.desktop_recent = deque(maxlen=10)
@@ -155,16 +154,6 @@ class History:
         ):
             args = {"urls": sorted({str(url) for url in args["urls"]})}
         self.block_message = ""
-        if name == "pages" and isinstance(args, dict):
-            for url in args.get("urls", []):
-                self.pages_urls[url] = self.pages_urls.get(url, 0) + 1
-                if self.pages_urls[url] > 2:
-                    self.repeat_blocks += 1
-                    self.block_message = (
-                        f"Đã tải trang {url} nhiều lần. Dùng tệp HTML đã lưu hoặc "
-                        "dữ liệu đã đọc; chỉ tải lại sau khi nội dung thay đổi."
-                    )
-                    return False
         if name == "work" and isinstance(args, dict):
             source = str(args.get("source", ""))
             if re.search(r"open\(\s*['\"][^'\"]+\.pdf['\"]", source):
