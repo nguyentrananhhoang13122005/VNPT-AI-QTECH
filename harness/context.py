@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections import deque
 from urllib.parse import urlsplit
 
@@ -153,6 +154,15 @@ class History:
         ):
             args = {"urls": sorted({str(url) for url in args["urls"]})}
         self.block_message = ""
+        if name == "work" and isinstance(args, dict):
+            source = str(args.get("source", ""))
+            if re.search(r"open\(\s*['\"][^'\"]+\.pdf['\"]", source):
+                self.repeat_blocks += 1
+                self.block_message = (
+                    "Không mở PDF bằng open(). Hãy gọi pdf(path) hoặc dùng "
+                    "nội dung/note đã đọc trước đó."
+                )
+                return False
         if name == "pages" and isinstance(args, dict):
             for url in args.get("urls", []):
                 self.pages_urls[url] = self.pages_urls.get(url, 0) + 1

@@ -187,6 +187,15 @@ def test_pages_guard_limits_same_url():
     assert "ton-kho" in h.block_message
 
 
+def test_work_blocks_open_on_pdf():
+    h = History("đề", "web")
+    raw = json.dumps(
+        {"source": "open('/app/files/thong_bao_gia/thong_bao.pdf').read()"}
+    )
+    assert not h.guard("work", raw)
+    assert "pdf(path)" in h.block_message
+
+
 def test_web_get_guard_blocks_unchanged_repeats():
     h = History("đề", "web")
     read = json.dumps(
