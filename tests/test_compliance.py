@@ -237,6 +237,22 @@ def test_fixed_data_transform(tmp_path):
     assert (inputs / "data.txt").read_text() == "12\n14"
 
 
+def test_web_explicit_write_requires_a_write():
+    env = NS(exec=AsyncMock(return_value=OK))
+    t = Tools(env, History("Hãy cập nhật giá trên " + URL, "web"))
+    assert run(t, "web", url=URL)
+    assert not run(t, "finish", evidence="only read")
+    assert run(t, "web", url=URL, method="POST")
+    assert not run(t, "finish", evidence="pending confirmation")
+    assert run(t, "web", url=URL)
+    assert run(t, "finish", evidence="written and checked")
+    assert env.exec.await_count == 3
+
+    plain = Tools(env, History(URL, "web"))
+    assert run(plain, "web", url=URL)
+    assert run(plain, "finish", evidence="read only task")
+
+
 def test_web_confirm_write():
     env = NS(exec=AsyncMock(return_value=OK))
     t = Tools(env, History(URL, "web"))

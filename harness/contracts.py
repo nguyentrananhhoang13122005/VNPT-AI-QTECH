@@ -75,6 +75,21 @@ def _input_workbook(instruction, output):
     return None
 
 
+_WRITE_REQUEST = re.compile(
+    r"(?i)\b(?:"
+    r"hãy cập nhật|lập phiếu điều chỉnh|lập phiếu nhập kho|"
+    r"duyệt hoặc từ chối từng phiếu chi|"
+    r"tạo\s+(?:\*\*)?một(?:\*\*)?\s+đơn mới|"
+    r"trả lời đúng\s+(?:\*\*)?1 thư|"
+    r"duyệt với đúng số tiền|từ chối với đúng mã lý do"
+    r")\b"
+)
+
+
+def explicit_write(instruction):
+    return bool(_WRITE_REQUEST.search(instruction))
+
+
 def expected_files(instruction):
     # A trailing full stop in prose isn't an extension. Keep the directory
     # prefix of /app/output/dir/<variable>, never the placeholder itself.

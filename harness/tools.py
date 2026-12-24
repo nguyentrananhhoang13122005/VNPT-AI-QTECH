@@ -17,6 +17,7 @@ from .contracts import (
     VERIFY,
     constraints,
     expected_files,
+    explicit_write,
     verifier_args,
 )
 from .workspace import INSTALL_EXCEL, allowed_path, roots_for, web_command, work_command
@@ -722,6 +723,12 @@ class Tools:
                 )
             if self.history.mode == "web" and (self.pending_web or not self.web_seen):
                 return "Cần đọc lại trạng thái qua web GET.", False
+            if (
+                self.history.mode == "web"
+                and not self.write_attempts
+                and explicit_write(self.history.instruction)
+            ):
+                return "Chưa gửi thao tác ghi nào dù đề yêu cầu thay đổi.", False
             if not gui and not self.work_ok and not self.web_seen:
                 return "Chưa thao tác trong môi trường", False
             if not self.paths:
