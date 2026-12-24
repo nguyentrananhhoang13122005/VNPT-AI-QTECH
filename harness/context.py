@@ -140,6 +140,7 @@ class History:
         self._block_key = None
         self._block_count = 0
         self.repeat_blocks = 0
+        self.read_streak = 0
 
     def guard(self, name, raw):
         """Block a 3rd consecutive identical action before it executes."""
@@ -241,6 +242,37 @@ class History:
                 "Sửa đúng nguyên nhân ở phản hồi vừa rồi, không gửi lại lệnh cũ."
             )
         self.recent.append(digest)
+        wrote = (
+            name == "finish"
+            or (name == "desktop")
+            or (
+                name == "work"
+                and isinstance(args, dict)
+                and bool(
+                    re.search(r"\bsave(?:_json)?\s*\(", str(args.get("source", "")))
+                )
+            )
+            or (
+                name == "web"
+                and isinstance(args, dict)
+                and args.get("method", "GET") != "GET"
+            )
+        )
+        if name == "fill":
+            wrote = True
+        if wrote:
+            self.read_streak = 0
+        elif name in ("pages", "web", "view", "work", "gallery"):
+            self.read_streak += 1
+        if (
+            not self.reminder
+            and self.mode in ("web", "files")
+            and self.read_streak in (12, 24, 40, 60, 85, 110)
+        ):
+            self.reminder = (
+                "Đã đọc nhiều bước mà chưa ghi. Dừng khảo sát thêm nếu đã đủ dữ liệu; "
+                "dùng kết quả đã lưu để thực hiện ghi hoặc tạo đầu ra cần thiết ngay, rồi kiểm tra."
+            )
 
     def budget(self, remaining, used):
         left = self.limit - len(self.groups)
