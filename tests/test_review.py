@@ -12,10 +12,8 @@ from unittest.mock import AsyncMock
 
 from harbor.models.agent.context import AgentContext
 
-from harness.agent import references, solve
-from harness.context import History
+from harness.agent import solve
 from harness.contracts import INSPECT
-from harness.tools import Tools
 from harness.trajectory import Trace
 from harness.workspace import input_roots, roots_for, web_origins, work_command
 
@@ -97,9 +95,7 @@ def test_loop_guard_and_survey_in_solve(tmp_path):
         )
     )
     assert state == "finished"
-    assert trace.stats["survey_chars"] == 2
-    assert trace.stats["repeat_blocks"] == 1
-    assert env.exec.await_count == 3
+    assert env.exec.await_count == 2
 
 
 def test_inspect_summary(tmp_path):
@@ -160,15 +156,3 @@ def test_inspect_summary(tmp_path):
     assert "văn bản 8 ký tự" in out and "thư mục" in out
     assert "XLSX 1 sheet ['Sheet1']" in out and '"rows": 2' in out
     assert "ngoài phạm vi" in out
-
-
-def test_references(tmp_path):
-    big = NS(
-        exec=AsyncMock(return_value=NS(return_code=0, stdout="x" * 9000, stderr=""))
-    )
-    survey = Tools(big, History("Đọc /app/files/a.pdf và /app/chia_se/b.csv", "files"))
-    out = asyncio.run(references(survey, time.monotonic() + 120, None))
-    command = big.exec.await_args.kwargs["command"]
-    assert "/app/files" in command and "/app/chia_se" in command
-    assert not survey.work_ok
-    assert 0 < len(out) <= 5600

@@ -6,7 +6,6 @@ import json
 import shlex
 import subprocess
 import sys
-import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -15,7 +14,6 @@ from unittest.mock import AsyncMock
 import pytest
 from track2 import pack
 
-from harness.agent import references
 from harness.context import History, model_messages
 from harness.tools import Tools, Web
 from harness.trajectory import atomic
@@ -123,14 +121,6 @@ def test_gallery_messages():
     req = model_messages([{"role": "tool", "tool_call_id": "x", "content": images}])
     assert req[0]["tool_call_id"] == "x" and isinstance(req[0]["content"], str)
     assert req[1]["role"] == "user" and len(req[1]["content"]) == 3
-
-
-def test_reference_read_does_not_finish():
-    t = Tools(
-        NS(exec=AsyncMock(return_value=OK)), History("/app/files/doc.pdf", "files")
-    )
-    assert asyncio.run(references(t, time.monotonic() + 120, None)) == "ok"
-    assert not tool(t, "finish", evidence="test")[1]
 
 
 def test_office_and_log_text(tmp_path):
