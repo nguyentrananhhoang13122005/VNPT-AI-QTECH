@@ -159,6 +159,7 @@ SAFE_IMPORTS = frozenset(
         "datetime",
         "decimal",
         "glob",
+        "gzip",
         "hashlib",
         "html",
         "io",
@@ -394,6 +395,7 @@ os_ns=types.SimpleNamespace(
 imports={'json':json,'re':re,'math':math,'datetime':datetime,'decimal':decimal,'csv':csv,'io':expose(io,'StringIO BytesIO'),
     'collections':collections,'itertools':itertools,'statistics':statistics,'html':html,
     'hashlib':hashlib,'unicodedata':unicodedata,'base64':base64,'glob':glob_ns,'os':os_ns,
+    'gzip':expose(gzip,'GzipFile compress decompress'),
     'os.path':os_ns.path}
 def safe_import(name,globals=None,locals=None,fromlist=(),level=0):
     if level: raise ImportError('Không dùng import tương đối')

@@ -147,6 +147,18 @@ def test_office_and_log_text(tmp_path):
     subprocess.run([sys.executable, *cmd[1:]], check=True, timeout=10)
 
 
+def test_work_gzip_import(tmp_path):
+    path = tmp_path / "data.gz"
+    path.write_bytes(gzip.compress("dữ liệu".encode()))
+    source = (
+        "import gzip\n"
+        f"assert gzip.decompress(read({str(path)!r})).decode() == 'dữ liệu'\n"
+        f"assert text({str(path)!r}) == 'dữ liệu'"
+    )
+    cmd = shlex.split(work_command(source, [str(tmp_path)]))
+    subprocess.run([sys.executable, *cmd[1:]], check=True, timeout=10)
+
+
 def test_kit_zip_and_status(tmp_path):
     job = tmp_path / "batch"
     trial = job / "demo__123"
