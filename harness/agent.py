@@ -303,36 +303,9 @@ async def solve(client, models, instruction, environment, trace, deadline):
         remaining = deadline - time.monotonic()
         if trace.stats["tokens"] >= 300000 or remaining < 100:
             history.compact = True
-        if trace.stats.get("retry_wait_seconds", 0) >= 10:
-            history.status += (
-                f"\nĐã mất {int(trace.stats['retry_wait_seconds'])} giây chờ giới hạn API. "
-                "Gom work và in gọn, không đọc lại tệp/trang đã có; bắt đầu ghi ngay khi đủ dữ liệu."
-            )
-        if history.fallback and not recent_image(history):
-            history.status += (
-                "\nĐang dùng mô hình dự phòng để hoàn tất: chỉ xử lý phần còn thiếu, "
-                "kiểm tra ngắn và gọi finish; không đọc lại dữ liệu hay tính lại từ đầu; "
-                "không mở PDF bằng open(), dùng dữ liệu/note đã lưu."
-            )
         if failures >= 7:
             return "stalled"
         history.status = redact(tools.status(), trace.key)
-        if history.mode == "web" and step in (12, 24) and not tools.write_attempts:
-            history.status += (
-                "\nĐối chiếu đề và các nguồn đã đọc. Liệt kê phần thiếu trong note nếu cần. "
-                "Gom dữ liệu, tính toán bằng work rồi hoàn tất đầu ra. Chỉ ghi vào ứng dụng khi đề yêu cầu."
-            )
-        if history.mode == "web" and step == 35 and not tools.write_attempts:
-            history.status += (
-                "\nĐã 35 bước chưa ghi. Nếu đề yêu cầu cập nhật ứng dụng và đã đủ quy tắc, "
-                "danh sách thì chốt dữ liệu và bắt đầu ghi ngay; không đọc lại tệp hay trang đã có."
-            )
-        if history.mode == "web" and step in (50, 80) and not tools.write_attempts:
-            history.status += (
-                "\nĐã nhiều bước chưa ghi. Nếu đề yêu cầu cập nhật ứng dụng, hãy chốt dữ liệu, "
-                "tính một lần bằng work rồi bắt đầu ghi ngay; không đọc lại dữ liệu đã có. "
-                "Ghi từng mục một lần với verify_url để công cụ tự xác nhận."
-            )
         if (
             check_due
             and tools.paths
@@ -413,18 +386,6 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 )
             if isinstance(result, str):
                 result = redact(result, trace.key)
-            if (
-                name == "work"
-                and history.mode == "web"
-                and step >= 35
-                and not getattr(tools, "write_attempts", 0)
-                and isinstance(result, str)
-            ):
-                result = (
-                    "NHẮC: chưa có thao tác ghi. Nếu đề yêu cầu cập nhật ứng dụng, "
-                    "hãy bắt đầu ghi các mục đã chắc chắn bằng web ngay; chỉ work phần còn thiếu.\n"
-                    + result
-                )
             if name == "finish" and ok:
                 verdict = await review_finish(
                     client, models, history, tools, trace, deadline
@@ -453,15 +414,6 @@ async def solve(client, models, instruction, environment, trace, deadline):
                 return "finished"
         failures = 0 if ok and len(calls) == 1 else failures + 1
         history.groups.append(group)
-        if failures in (3, 5) and len(calls) == 1:
-            history.groups.append(
-                [
-                    {
-                        "role": "user",
-                        "content": "Đã lỗi liên tiếp. Đọc kỹ thông báo, đổi cách làm và dùng đúng tham số. Không đọc token hay tệp ẩn; không truyền URL cho work/view/pdf; với PDF web dùng web save. Nếu bế tắc, dùng dữ liệu đã đọc để hoàn tất phần còn lại.",
-                    }
-                ]
-            )
     return "step_limit"
 
 
