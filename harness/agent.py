@@ -1,6 +1,7 @@
 """Harbor entry point. Each trial owns its client, tool state and logs."""
 
 import asyncio
+import json
 import os
 import random
 import time
@@ -13,8 +14,9 @@ from openai import APIConnectionError, APIStatusError
 from . import VERSION
 from .context import TOKEN_LIMIT, History, model_messages, route
 from .gateway import client_for, redact
-from .tools import Tools
+from .tools import Tools, bounded
 from .trajectory import Trace
+from .workspace import input_roots
 
 
 class IncompleteTrial(RuntimeError):
@@ -179,6 +181,9 @@ async def solve(client, models, instruction, environment, trace, deadline):
         checks=0,
         tool_calls={},
     )
+    if input_roots(instruction):
+        history.reference = await references(tools, deadline, trace.key)
+    trace.stats["survey_chars"] = len(history.reference)
     failures = 0
     check_due = True
     for step in range(history.limit):
@@ -287,6 +292,42 @@ async def solve(client, models, instruction, environment, trace, deadline):
         failures = 0 if ok and len(calls) == 1 else failures + 1
         history.groups.append(group)
     return "step_limit"
+
+
+async def references(tools, deadline, key):
+    """Keep the input inventory and first policy pages available across long trials."""
+    roots = input_roots(tools.history.instruction)
+    if not roots:
+        return ""
+    source = (
+        "roots="
+        + repr(roots)
+        + r"""
+docs=[]
+for root in roots:
+    try:
+        items=files(root)
+        print(root, len(items), 'tệp', [p[len(root)+1:] for p in items[:12]])
+        docs.extend(p for p in items if p.lower().endswith('.pdf'))
+    except Exception as e:
+        print(root, 'lỗi', kind(e), str(e)[:120])
+def rank(p):
+    name=p.rsplit('/',1)[-1].lower()
+    return (0 if 'quy_' in name else 1 if 'chinh_sach' in name else 2, p)
+for p in sorted(docs, key=rank)[:3]:
+    try:
+        content=re.sub('[ \t]+',' ', pdf(p)).strip()
+        print(p, content[:1600], '[còn nội dung, dùng pdf để đọc hết]' if len(content)>1600 else '')
+    except Exception as e:
+        print(p, 'không trích được PDF', kind(e), '[dùng view để xem bản quét]')
+"""
+    )
+    left = min(24, deadline - time.monotonic())
+    if left < 8:
+        return ""
+    output, ok = await tools.run("work", json.dumps({"source": source}), left)
+    tools.work_ok = False
+    return bounded(redact(output, key), 5500) if ok else ""
 
 
 class BaselineAgent(BaseAgent):

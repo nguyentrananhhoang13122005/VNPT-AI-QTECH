@@ -126,6 +126,7 @@ class History:
         self.mode = mode
         self.groups = []
         self.notes = ""
+        self.reference = ""
         self.compact = False
         self.limit = {"web": 150, "files": 72}.get(mode, 150)
         self.status = ""
@@ -263,6 +264,10 @@ class History:
     def messages(self, remaining, used):
         channel = {"files": FILES, "web": WEB}.get(self.mode, GUI)
         base = self.instruction
+        if self.reference:
+            base += (
+                "\nTrích dữ liệu nguồn của bài, dùng để đối chiếu:\n" + self.reference
+            )
         head = [
             {"role": "system", "content": SYSTEM + channel},
             {"role": "user", "content": base},

@@ -106,6 +106,7 @@ def test_report_surfaces_critic_and_guard_metrics(tmp_path):
 def test_history_budget_and_group_order():
     h = History("test", "web")
     h.notes = "held facts"
+    h.reference = "original conditions"
     for i in range(11):
         h.groups.append(
             [
@@ -125,6 +126,7 @@ def test_history_budget_and_group_order():
     assert len(str(compact)) < len(str(regular))
     tail = compact[-1]["content"]
     assert all(x in tail for x in [f"{h.limit - 11} bước", "finish", "held facts"])
+    assert "original conditions" in compact[1]["content"]
     assert h.groups[0][1]["content"] == "0" * 4000
 
 
